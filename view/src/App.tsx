@@ -18,6 +18,7 @@ const AdminLayout = lazy(() => import('./layouts/AdminLayout'))
 const AdminNotifications = lazy(() => import('./pages/AdminNotifications'))
 const AdminUsers = lazy(() => import('./pages/AdminUsers'))
 const AdminContents = lazy(() => import('./pages/AdminContents'))
+const AdminPromos = lazy(() => import('./pages/AdminPromos'))
 
 function App() {
   const location = useLocation()
@@ -36,6 +37,7 @@ function App() {
               <Route path="/admin/notifications" element={<AdminNotifications />} />
               <Route path="/admin/users" element={<AdminUsers />} />
               <Route path="/admin/contents" element={<AdminContents />} />
+              <Route path="/admin/promos" element={<AdminPromos />} />
               <Route path="/admin/*" element={<Navigate to="/admin/notifications" replace />} />
             </Route>
           </Routes>

@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yashe.mapper.UserPromoMapper">
+
+  <sql id="redemptionViewColumns">
+    SELECT up.id,
+           up.user_id,
+           u.name AS user_name,
+           u.email AS user_email,
+           u.phone AS user_phone,
+           up.promo_id,
+           p.code AS promo_code,
+           p.label AS promo_label,
+           p.discount,
+           p.amount,
+           up.status,
+           up.note,
+           up.used_at,
+           up.redeemed_by,
+           ru.name AS redeemed_by_name,
+           up.revoked_at,
+           up.revoked_by,
+           vu.name AS revoked_by_name,
+           up.revoke_reason
+    FROM user_promos up
+    INNER JOIN users u ON u.id = up.user_id
+    INNER JOIN promo_codes p ON p.id = up.promo_id
+    LEFT JOIN users ru ON ru.id = up.redeemed_by
+    LEFT JOIN users vu ON vu.id = up.revoked_by
+  </sql>
+
+  <select id="findById" resultType="com.yashe.entity.UserPromo">
+    SELECT id, user_id, promo_id, status, active_lock, phone_normalized,
+           redeemed_by, note, used_at, revoked_at, revoked_by, revoke_reason
+    FROM user_promos
+    WHERE id = #{id}
+  </select>
+
+  <select id="findActiveByUserAndPromo" resultType="com.yashe.entity.UserPromo">
+    SELECT id, user_id, promo_id, status, active_lock, phone_normalized,
+           redeemed_by, note, used_at, revoked_at, revoked_by, revoke_reason
+    FROM user_promos
+    WHERE user_id = #{userId}
+      AND promo_id = #{promoId}
+      AND active_lock = 1
+  </select>
+
+  <select id="findActiveByPhoneAndPromo" resultType="com.yashe.entity.UserPromo">
+    SELECT id, user_id, promo_id, status, active_lock, phone_normalized,
+           redeemed_by, note, used_at, revoked_at, revoked_by, revoke_reason
+    FROM user_promos
+    WHERE phone_normalized = #{phoneNormalized}
+      AND promo_id = #{promoId}
+      AND active_lock = 1
+  </select>
+
+  <select id="findActiveByUserOrPhone" resultType="com.yashe.entity.UserPromo">
+    SELECT id, user_id, promo_id, status, active_lock, phone_normalized,
+           redeemed_by, note, used_at, revoked_at, revoked_by, revoke_reason
+    FROM user_promos
+    WHERE active_lock = 1
+      AND (
+        user_id = #{userId}
+        <if test="phoneNormalized != null and phoneNormalized != ''">
+          OR phone_normalized = #{phoneNormalized}
+        </if>
+      )
+  </select>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO user_promos (user_id, promo_id, status, active_lock, phone_normalized, redeemed_by, note, used_at)
+    VALUES (#{userId}, #{promoId}, #{status}, #{activeLock}, #{phoneNormalized}, #{redeemedBy}, #{note}, #{usedAt})
+  </insert>
+
+  <update id="revokeActive">
+    UPDATE user_promos
+    SET status = 'REVOKED',
+        active_lock = NULL,
+        revoked_at = #{revokedAt},
+        revoked_by = #{revokedBy},
+        revoke_reason = #{revokeReason}
+    WHERE id = #{id}
+      AND status = 'USED'
+      AND active_lock = 1
+  </update>
+
+  <select id="findRedemptionViewById" resultType="com.yashe.dto.PromoRedemptionView">
+    <include refid="redemptionViewColumns" />
+    WHERE up.id = #{id}
+  </select>
+
+  <select id="findRedemptionsByUserId" resultType="com.yashe.dto.PromoRedemptionView">
+    <include refid="redemptionViewColumns" />
+    WHERE up.user_id = #{userId}
+    ORDER BY up.used_at DESC, up.id DESC
+  </select>
+
+  <sql id="redemptionFilterWhere">
+    <where>
+      <if test="promoId != null">
+        AND up.promo_id = #{promoId}
+      </if>
+      <if test="status != null and status != ''">
+        AND up.status = #{status}
+      </if>
+      <if test="keyword != null and keyword != ''">
+        AND (
+          LOWER(u.email) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+          OR LOWER(u.name) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+          OR LOWER(COALESCE(u.phone, '')) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+          OR LOWER(p.code) LIKE CONCAT('%', LOWER(#{keyword}), '%')
+        )
+      </if>
+    </where>
+  </sql>
+
+  <select id="findRedemptions" resultType="com.yashe.dto.PromoRedemptionView">
+    <include refid="redemptionViewColumns" />
+    <include refid="redemptionFilterWhere" />
+    ORDER BY up.used_at DESC, up.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countRedemptions" resultType="int">
+    SELECT COUNT(*)
+    FROM user_promos up
+    INNER JOIN users u ON u.id = up.user_id
+    INNER JOIN promo_codes p ON p.id = up.promo_id
+    <include refid="redemptionFilterWhere" />
+  </select>
+
+</mapper>

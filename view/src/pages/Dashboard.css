@@ -185,3 +185,52 @@
 .dash-pending__foot button:last-child { background: var(--color-gold); color: #fff; border: none; }
 .dash-pending__foot button:last-child:hover:not(:disabled) { background: var(--color-gold-dark); }
 .dash-pending__foot button:disabled { opacity: 0.6; cursor: default; }
+
+/* Promo code management & member redemption */
+.dash-detail-wrap { background: rgba(201,169,110,0.03); }
+.dash-member-promo { padding: 16px 20px 20px 68px; border-top: 1px dashed var(--color-gray-light); }
+.dash-member-promo__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.dash-member-promo__head h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 0.86rem; color: var(--color-dark); letter-spacing: 1px; }
+.dash-member-promo__head h4 svg { color: var(--color-gold); }
+.dash-member-promo__msg { font-size: 0.78rem; }
+.dash-member-promo__msg--ok { color: #2a7b4f; }
+.dash-member-promo__msg--err { color: #b43; }
+.dash-member-promo__form { display: grid; grid-template-columns: minmax(220px, 1.3fr) minmax(160px, 1fr) auto; gap: 10px; margin-bottom: 12px; }
+.dash-member-promo__form select,
+.dash-member-promo__form input { padding: 9px 12px; border: 1px solid var(--color-gray-light); border-radius: 4px; background: #fff; font-size: 0.84rem; color: var(--color-dark); font-family: var(--font-body); outline: none; }
+.dash-member-promo__form select:focus,
+.dash-member-promo__form input:focus { border-color: var(--color-gold); }
+.dash-member-promo__form button { padding: 9px 16px; border-radius: 4px; background: var(--color-gold); color: #fff; font-size: 0.82rem; letter-spacing: 1px; cursor: pointer; transition: var(--transition-fast); }
+.dash-member-promo__form button:hover:not(:disabled) { background: var(--color-gold-dark); }
+.dash-member-promo__form button:disabled { opacity: 0.5; cursor: not-allowed; }
+.dash-member-promo__empty { font-size: 0.8rem; color: var(--color-gray); padding: 8px 0; }
+.dash-member-promo__history { display: flex; flex-direction: column; gap: 8px; }
+.dash-member-promo__row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: #fff; border: 1px solid var(--color-gray-light); border-radius: 4px; }
+.dash-member-promo__row--revoked { opacity: 0.7; background: #fafaf8; }
+.dash-member-promo__row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.dash-member-promo__meta,
+.dash-member-promo__note { font-size: 0.76rem; color: var(--color-gray); }
+.dash-promo-code { font-family: var(--font-en-display); font-weight: 600; letter-spacing: 1.5px; color: var(--color-dark); }
+.dash-promo-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 0.7rem; letter-spacing: 1px; }
+.dash-promo-badge--used { background: rgba(42, 123, 79, 0.12); color: #246b44; }
+.dash-promo-badge--revoked { background: #ecece8; color: #666; }
+.dash-promo-revoke-btn { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--color-gray-light); border-radius: 4px; background: #fff; color: var(--color-gray-dark); font-size: 0.74rem; cursor: pointer; white-space: nowrap; }
+.dash-promo-revoke-btn:hover:not(:disabled) { border-color: #d66; color: #c33; }
+.dash-promo-form__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dash-promo-date { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--color-gray); }
+.dash-promo-filters { display: grid; grid-template-columns: 1fr 180px 150px; gap: 12px; margin-bottom: 16px; }
+.dash-promo-filters__search { margin-bottom: 0; border: 1px solid var(--color-gray-light); box-shadow: none; }
+.dash-promo-filters select { padding: 10px 12px; border: 1px solid var(--color-gray-light); border-radius: 6px; background: #fff; color: var(--color-dark); font-size: 0.85rem; }
+.dash-promo-log-msg { margin-bottom: 12px; font-size: 0.82rem; color: var(--color-gold-dark); }
+.dash-promo-sub { font-size: 0.75rem; color: var(--color-gray); margin-top: 2px; }
+.dash-promo-mobile-card { padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.dash-promo-mobile-card__top { display: flex; align-items: center; justify-content: space-between; }
+.dash-promo-mobile-card p { margin: 0; font-size: 0.82rem; }
+
+@media (max-width: 768px) {
+  .dash-member-promo { padding: 14px 16px 16px; }
+  .dash-member-promo__form,
+  .dash-promo-form__grid,
+  .dash-promo-filters { grid-template-columns: 1fr; }
+  .dash-member-promo__row { flex-direction: column; align-items: flex-start; }
+}

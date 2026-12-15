@@ -37,7 +37,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/social-media", "/api/social-media/**").permitAll()
                 .requestMatchers("/api/uploads/**").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                .requestMatchers("/api/auth/me", "/api/notifications/**", "/api/reviews/**").authenticated()
+                .requestMatchers("/api/auth/me", "/api/notifications/**", "/api/reviews/**", "/api/promos/**").authenticated()
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .anyRequest().denyAll()
             )

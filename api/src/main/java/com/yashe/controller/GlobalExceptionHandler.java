@@ -1,6 +1,7 @@
 package com.yashe.controller;
 
 import com.yashe.dto.ApiResponse;
+import com.yashe.service.PromoException;
 import jakarta.validation.ConstraintViolationException;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -27,6 +28,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({ConstraintViolationException.class, HttpMessageNotReadableException.class})
     public ResponseEntity<ApiResponse> badRequest(Exception exception) {
         return ResponseEntity.badRequest().body(ApiResponse.error(400, "请求参数无效"));
+    }
+
+    @ExceptionHandler(PromoException.class)
+    public ResponseEntity<ApiResponse> promo(PromoException exception) {
+        return ResponseEntity.status(exception.getStatus())
+            .body(ApiResponse.error(exception.getStatus(), exception.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)

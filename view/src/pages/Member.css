@@ -79,12 +79,24 @@
 .mem-promo-section h3 { font-size: 1rem; font-weight: 600; margin-bottom: 4px; letter-spacing: 1px; }
 .mem-promo-section__desc { font-size: 0.8rem; color: var(--color-gray); margin-bottom: 16px; }
 .mem-promo-codes { display: flex; flex-direction: column; gap: 10px; }
-.mem-promo-card { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; background: var(--color-white); border-radius: 4px; border: 1px solid var(--color-gray-light); }
-.mem-promo-card__code { display: block; font-family: var(--font-en-display); font-size: 1.1rem; font-weight: 600; letter-spacing: 2px; color: var(--color-dark); margin-bottom: 2px; }
-.mem-promo-card__tag { font-size: 0.7rem; letter-spacing: 2px; color: var(--color-gold); }
+.mem-promo-card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: var(--color-white); border-radius: 4px; border: 1px solid var(--color-gray-light); }
+.mem-promo-card--inactive { opacity: 0.72; background: #fafaf8; }
+.mem-promo-card__top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; }
+.mem-promo-card__code { display: block; font-family: var(--font-en-display); font-size: 1.1rem; font-weight: 600; letter-spacing: 2px; color: var(--color-dark); }
+.mem-promo-card__status { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 0.68rem; letter-spacing: 1px; font-weight: 500; }
+.mem-promo-card__status--available { background: rgba(201, 169, 110, 0.16); color: var(--color-gold-dark, #9e7d3f); }
+.mem-promo-card__status--used { background: #ecece8; color: #666; }
+.mem-promo-card__status--expired,
+.mem-promo-card__status--exhausted,
+.mem-promo-card__status--disabled { background: #f8ecec; color: #a34; }
+.mem-promo-card__status--upcoming { background: #eef2ff; color: #4f46e5; }
+.mem-promo-card__tag { display: block; font-size: 0.72rem; letter-spacing: 1.5px; color: var(--color-gold); }
+.mem-promo-card__meta { display: block; margin-top: 4px; font-size: 0.72rem; color: var(--color-gray); }
 .mem-promo-card__discount { font-family: var(--font-display); font-size: 1.1rem; font-weight: 700; color: var(--color-gold); }
 .mem-promo-card__copy { display: flex; align-items: center; gap: 6px; padding: 6px 14px; background: var(--color-dark); color: var(--color-white); font-size: 0.75rem; letter-spacing: 1px; border-radius: 4px; transition: var(--transition-fast); }
-.mem-promo-card__copy:hover { background: var(--color-gold); }
+.mem-promo-card__copy:hover:not(:disabled) { background: var(--color-gold); }
+.mem-promo-card__copy:disabled { background: #d4d4ce; color: #666; cursor: not-allowed; }
+.mem-promo-empty { padding: 18px; text-align: center; font-size: 0.84rem; color: var(--color-gray); background: var(--color-white); border: 1px dashed var(--color-gray-light); border-radius: 4px; }
 
 @media (max-width: 768px) {
   .member { padding-left: 0; }

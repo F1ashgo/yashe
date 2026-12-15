@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yashe.mapper.PromoCodeMapper">
+
+  <select id="findAll" resultType="com.yashe.entity.PromoCode">
+    SELECT id, code, label, discount, amount, max_uses, used_count,
+           valid_from, valid_until, is_public, status, created_at, updated_at
+    FROM promo_codes
+    ORDER BY status DESC, is_public DESC, id DESC
+  </select>
+
+  <select id="findById" resultType="com.yashe.entity.PromoCode">
+    SELECT id, code, label, discount, amount, max_uses, used_count,
+           valid_from, valid_until, is_public, status, created_at, updated_at
+    FROM promo_codes
+    WHERE id = #{id}
+  </select>
+
+  <select id="findByCode" resultType="com.yashe.entity.PromoCode">
+    SELECT id, code, label, discount, amount, max_uses, used_count,
+           valid_from, valid_until, is_public, status, created_at, updated_at
+    FROM promo_codes
+    WHERE UPPER(code) = UPPER(#{code})
+  </select>
+
+  <select id="findVisibleForMember" resultType="com.yashe.entity.PromoCode">
+    SELECT DISTINCT p.id, p.code, p.label, p.discount, p.amount, p.max_uses, p.used_count,
+                    p.valid_from, p.valid_until, p.is_public, p.status, p.created_at, p.updated_at
+    FROM promo_codes p
+    LEFT JOIN user_promos up
+      ON up.promo_id = p.id
+      AND up.user_id = #{userId}
+      AND up.active_lock = 1
+    WHERE (p.is_public = 1 AND p.status = 1)
+       OR up.id IS NOT NULL
+    ORDER BY p.is_public DESC, p.id ASC
+  </select>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO promo_codes (code, label, discount, amount, max_uses, used_count, valid_from, valid_until, is_public, status)
+    VALUES (#{code}, #{label}, #{discount}, #{amount}, #{maxUses}, #{usedCount}, #{validFrom}, #{validUntil}, #{isPublic}, #{status})
+  </insert>
+
+  <update id="update">
+    UPDATE promo_codes
+    SET label = #{label},
+        discount = #{discount},
+        amount = #{amount},
+        max_uses = #{maxUses},
+        valid_from = #{validFrom},
+        valid_until = #{validUntil},
+        is_public = #{isPublic},
+        status = #{status}
+    WHERE id = #{id}
+  </update>
+
+  <update id="updateStatus">
+    UPDATE promo_codes
+    SET status = #{status}
+    WHERE id = #{id}
+  </update>
+
+  <update id="updateVisibility">
+    UPDATE promo_codes
+    SET is_public = #{isPublic}
+    WHERE id = #{id}
+  </update>
+
+  <update id="incrementUsedCountIfEligible">
+    UPDATE promo_codes
+    SET used_count = used_count + 1
+    WHERE id = #{id}
+      AND status = 1
+      AND (max_uses IS NULL OR used_count &lt; max_uses)
+      AND (valid_from IS NULL OR valid_from &lt;= #{today})
+      AND (valid_until IS NULL OR valid_until &gt;= #{today})
+  </update>
+
+  <update id="decrementUsedCount">
+    UPDATE promo_codes
+    SET used_count = CASE WHEN used_count &gt; 0 THEN used_count - 1 ELSE 0 END
+    WHERE id = #{id}
+  </update>
+
+</mapper>

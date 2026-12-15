@@ -1,7 +1,14 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
-import { ChevronDown, ChevronUp, RefreshCw, Search, UserPlus, Users } from 'lucide-react'
+import type { FormEvent } from 'react'
+import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, Search, Ticket, UserPlus, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
+import {
+  formatPromoBenefit,
+  getMemberPromoStatusLabel,
+  type MemberPromoItem,
+  type PromoRedemptionItem,
+} from '../utils/promo'
 import './Dashboard.css'
 
 interface Member {
@@ -94,7 +101,13 @@ function AdminUsers() {
                     <td className="dash-table__id">{member.id}</td><td>{member.name}</td><td>{member.email}</td><td>{member.phone || '—'}</td><td>{member.createdAt?.slice(0, 10)}</td>
                     <td className="dash-table__toggle"><button aria-expanded={expanded === member.id} onClick={() => toggle(member.id)}>{expanded === member.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button></td>
                   </tr>
-                  {expanded === member.id && <tr className="dash-table__detail"><td colSpan={6}><MemberDetails member={member} /></td></tr>}
+                  {expanded === member.id && (
+                    <tr className="dash-table__detail">
+                      <td colSpan={6}>
+                        <MemberDetails member={member} token={token} onUnauthorized={invalidateSession} />
+                      </td>
+                    </tr>
+                  )}
                 </Fragment>
               ))}
             </tbody>
@@ -108,7 +121,9 @@ function AdminUsers() {
                 <span><strong>{member.name}</strong><small>{member.email}</small></span>
                 {expanded === member.id ? <ChevronUp /> : <ChevronDown />}
               </button>
-              {expanded === member.id && <MemberDetails member={member} />}
+              {expanded === member.id && (
+                <MemberDetails member={member} token={token} onUnauthorized={invalidateSession} />
+              )}
             </article>
           ))}
         </div>
@@ -119,15 +134,205 @@ function AdminUsers() {
   )
 }
 
-function MemberDetails({ member }: { member: Member }) {
+function MemberDetails({
+  member,
+  token,
+  onUnauthorized,
+}: {
+  member: Member
+  token: string
+  onUnauthorized: () => void
+}) {
+  const [promos, setPromos] = useState<MemberPromoItem[]>([])
+  const [history, setHistory] = useState<PromoRedemptionItem[]>([])
+  const [selectedPromoId, setSelectedPromoId] = useState('')
+  const [note, setNote] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  const loadPromos = useCallback(async () => {
+    setLoading(true)
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/promos/members/${member.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (response.status === 401 || response.status === 403) return onUnauthorized()
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.message || '加载优惠码状态失败')
+      const nextPromos: MemberPromoItem[] = body.data.promos || []
+      setPromos(nextPromos)
+      setHistory(body.data.history || [])
+      const firstAvailable = nextPromos.find((p) => p.memberStatus === 'AVAILABLE')
+      setSelectedPromoId((current) => {
+        if (current && nextPromos.some((p) => String(p.id) === current && p.memberStatus === 'AVAILABLE')) {
+          return current
+        }
+        return firstAvailable ? String(firstAvailable.id) : ''
+      })
+    } catch (reason) {
+      setFeedback({ type: 'err', text: reason instanceof Error ? reason.message : '加载优惠码状态失败' })
+    } finally {
+      setLoading(false)
+    }
+  }, [member.id, token, onUnauthorized])
+
+  useEffect(() => { loadPromos() }, [loadPromos])
+
+  const handleRedeem = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!selectedPromoId) return
+    setSubmitting(true)
+    setFeedback(null)
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/promos/redeem`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          userId: member.id,
+          promoId: Number(selectedPromoId),
+          note: note.trim() || undefined,
+        }),
+      })
+      if (response.status === 401 || response.status === 403) return onUnauthorized()
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.message || '核销失败')
+      setNote('')
+      setFeedback({ type: 'ok', text: '核销成功' })
+      await loadPromos()
+    } catch (reason) {
+      setFeedback({ type: 'err', text: reason instanceof Error ? reason.message : '核销失败' })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleRevoke = async (item: PromoRedemptionItem) => {
+    const reason = window.prompt(`确定撤销 ${member.name} 的优惠码 ${item.promoCode} 核销记录吗？\n可选填写撤销原因：`, '')
+    if (reason === null) return
+    setSubmitting(true)
+    setFeedback(null)
+    try {
+      const response = await fetch(`${API_BASE_URL}/admin/promos/redemptions/${item.id}/revoke`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reason: reason.trim() || undefined }),
+      })
+      if (response.status === 401 || response.status === 403) return onUnauthorized()
+      const body = await response.json()
+      if (!response.ok) throw new Error(body.message || '撤销失败')
+      setFeedback({ type: 'ok', text: `已撤销 ${item.promoCode} 的核销记录` })
+      await loadPromos()
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '撤销失败' })
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const usedCount = promos.filter((p) => p.memberStatus === 'USED').length
+
   return (
-    <div className="dash-detail">
-      <div className="dash-detail__item"><span>姓名</span><span>{member.name}</span></div>
-      <div className="dash-detail__item"><span>邮箱</span><span>{member.email}</span></div>
-      <div className="dash-detail__item"><span>手机</span><span>{member.phone || '未填写'}</span></div>
-      <div className="dash-detail__item"><span>优惠码</span><span>{member.promoCode || '无'}</span></div>
-      <div className="dash-detail__item"><span>角色</span><span>{member.role === 'admin' ? '管理员' : '会员'}</span></div>
-      <div className="dash-detail__item"><span>注册时间</span><span>{member.createdAt?.replace('T', ' ').slice(0, 19)}</span></div>
+    <div className="dash-detail-wrap">
+      <div className="dash-detail">
+        <div className="dash-detail__item"><span>姓名</span><span>{member.name}</span></div>
+        <div className="dash-detail__item"><span>邮箱</span><span>{member.email}</span></div>
+        <div className="dash-detail__item"><span>手机</span><span>{member.phone || '未填写'}</span></div>
+        <div className="dash-detail__item"><span>角色</span><span>{member.role === 'admin' ? '管理员' : '会员'}</span></div>
+        <div className="dash-detail__item"><span>已核销优惠码</span><span>{loading ? '加载中…' : `${usedCount} 个`}</span></div>
+        <div className="dash-detail__item"><span>注册时间</span><span>{member.createdAt?.replace('T', ' ').slice(0, 19)}</span></div>
+      </div>
+
+      <div className="dash-member-promo">
+        <div className="dash-member-promo__head">
+          <h4><Ticket size={15} /> 优惠码核销（每人每码限用一次）</h4>
+          {feedback && (
+            <span className={`dash-member-promo__msg dash-member-promo__msg--${feedback.type}`} role="status">
+              {feedback.text}
+            </span>
+          )}
+        </div>
+
+        {loading ? (
+          <div className="dash-member-promo__empty">加载优惠码状态中…</div>
+        ) : (
+          <>
+            <form className="dash-member-promo__form" onSubmit={handleRedeem}>
+              <select
+                value={selectedPromoId}
+                onChange={(e) => setSelectedPromoId(e.target.value)}
+                aria-label="选择要核销的优惠码"
+              >
+                <option value="">请选择可核销的优惠码</option>
+                {promos.map((promo) => {
+                  const statusLabel = getMemberPromoStatusLabel(promo.memberStatus, promo.usedBySamePhone)
+                  const disabled = promo.memberStatus !== 'AVAILABLE'
+                  const visibilityTag = promo.isPublic === 0 ? '[私密] ' : ''
+                  return (
+                    <option key={promo.id} value={promo.id} disabled={disabled}>
+                      {visibilityTag}{promo.code}（{formatPromoBenefit(promo.discount, promo.amount)}）- {statusLabel}
+                    </option>
+                  )
+                })}
+              </select>
+              <input
+                type="text"
+                maxLength={255}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="核销备注（选填，如项目名称）"
+              />
+              <button type="submit" disabled={submitting || !selectedPromoId}>
+                {submitting ? '处理中…' : '确认核销'}
+              </button>
+            </form>
+
+            {history.length === 0 ? (
+              <div className="dash-member-promo__empty">该会员暂无优惠码核销记录</div>
+            ) : (
+              <div className="dash-member-promo__history">
+                {history.map((item) => (
+                  <div key={item.id} className={`dash-member-promo__row ${item.status === 'REVOKED' ? 'dash-member-promo__row--revoked' : ''}`}>
+                    <div className="dash-member-promo__row-main">
+                      <span className="dash-promo-code">{item.promoCode}</span>
+                      <span className={`dash-promo-badge dash-promo-badge--${item.status.toLowerCase()}`}>
+                        {item.status === 'USED' ? '已核销' : '已撤销'}
+                      </span>
+                      <span className="dash-member-promo__meta">
+                        {item.usedAt?.replace('T', ' ').slice(0, 16)}
+                        {item.redeemedByName ? ` · 操作人：${item.redeemedByName}` : ''}
+                      </span>
+                      {item.note && <span className="dash-member-promo__note">备注：{item.note}</span>}
+                      {item.status === 'REVOKED' && (
+                        <span className="dash-member-promo__note">
+                          已撤销（{item.revokedAt?.replace('T', ' ').slice(0, 16)}
+                          {item.revokeReason ? `，原因：${item.revokeReason}` : ''}）
+                        </span>
+                      )}
+                    </div>
+                    {item.status === 'USED' && (
+                      <button
+                        type="button"
+                        className="dash-promo-revoke-btn"
+                        disabled={submitting}
+                        onClick={() => handleRevoke(item)}
+                      >
+                        <RotateCcw size={13} /> 撤销
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   )
 }

@@ -1,8 +1,14 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, User, Mail, Phone, Lock, Gift, Eye, EyeOff, LogOut, Loader2, Copy, Star, Bell } from 'lucide-react'
+import { ArrowLeft, User, Mail, Phone, Lock, Gift, Eye, EyeOff, LogOut, Loader2, Copy, Check, Star, Bell } from 'lucide-react'
 import './Member.css'
 import { API_BASE_URL } from '../config/api'
+import {
+  formatPromoBenefit,
+  formatPromoValidity,
+  getMemberPromoStatusLabel,
+  type MemberPromoItem,
+} from '../utils/promo'
 const API = API_BASE_URL
 
 interface UserInfo { id: number; name: string; email: string; phone: string; role: string }
@@ -15,8 +21,10 @@ function Member() {
   const [error, setError] = useState('')
   const [user, setUser] = useState<UserInfo | null>(null)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [promos, setPromos] = useState<MemberPromoItem[]>([])
+  const [copiedCode, setCopiedCode] = useState<string | null>(null)
   const [form, setForm] = useState({
-    name: '', email: '', phone: '', password: '', confirmPwd: '', promo: '',
+    name: '', email: '', phone: '', password: '', confirmPwd: '',
   })
 
   // 评价
@@ -51,6 +59,30 @@ function Member() {
     } catch {}
   }
 
+  const fetchPromos = async () => {
+    const token = localStorage.getItem('token')
+    if (!token) return
+    try {
+      const res = await fetch(`${API}/promos/my`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (res.ok) {
+        const json = await res.json()
+        setPromos(json.data.list || [])
+      }
+    } catch {}
+  }
+
+  const copyPromoCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(code)
+      window.setTimeout(() => {
+        setCopiedCode((current) => (current === code ? null : current))
+      }, 2000)
+    } catch {}
+  }
+
   const submitReview = async (e: React.FormEvent) => {
     e.preventDefault()
     if (reviewForm.content.length < 10) { setReviewMsg('评价内容至少10个字'); return }
@@ -76,7 +108,7 @@ function Member() {
   // 页面加载时检查本地 token
   useEffect(() => {
     const token = localStorage.getItem('token')
-    if (token) { fetchUser(token); fetchReviews(); fetchNotifications() }
+    if (token) { fetchUser(token); fetchReviews(); fetchNotifications(); fetchPromos() }
   }, [])
 
   const fetchUser = async (token: string) => {
@@ -113,7 +145,6 @@ function Member() {
       if (mode === 'register') {
         body.name = form.name
         if (form.phone) body.phone = form.phone
-        if (form.promo) body.promoCode = form.promo
       }
 
       const res = await fetch(`${API}${endpoint}`, {
@@ -126,8 +157,7 @@ function Member() {
       if (res.ok && json.code === 200) {
         localStorage.setItem('token', json.data.token)
         await fetchUser(json.data.token)
-        await Promise.all([fetchReviews(), fetchNotifications()])
-        await Promise.all([fetchReviews(), fetchNotifications()])
+        await Promise.all([fetchReviews(), fetchNotifications(), fetchPromos()])
         // 注册成功时给个新 token，再查一次 me
         if (mode === 'register') {
           const meRes = await fetch(`${API}/auth/me`, {
@@ -138,7 +168,7 @@ function Member() {
             setUser(meJson.data as unknown as UserInfo)
           }
         }
-        setForm({ name: '', email: '', phone: '', password: '', confirmPwd: '', promo: '' })
+        setForm({ name: '', email: '', phone: '', password: '', confirmPwd: '' })
       } else {
         setError(json.message || '操作失败')
       }
@@ -152,6 +182,7 @@ function Member() {
   const logout = () => {
     localStorage.removeItem('token')
     setUser(null)
+    setPromos([])
   }
 
   // ----- 已登录状态 -----
@@ -197,32 +228,51 @@ function Member() {
 
                   <div className="mem-promo-section">
                     <h3>我的优惠码</h3>
-                    <p className="mem-promo-section__desc">复制优惠码，在预约设计咨询时出示即可享受对应折扣</p>
+                    <p className="mem-promo-section__desc">复制优惠码，在预约设计咨询时出示即可享受对应折扣（每个优惠码每人限用一次）</p>
                     <div className="mem-promo-codes">
-                      <div className="mem-promo-card">
-                        <div className="mem-promo-card__left">
-                          <span className="mem-promo-card__code">YASHE2024</span>
-                          <span className="mem-promo-card__tag">新会员专享</span>
-                        </div>
-                        <div className="mem-promo-card__right">
-                          <span className="mem-promo-card__discount">9 折</span>
-                          <button className="mem-promo-card__copy" onClick={() => navigator.clipboard.writeText('YASHE2024')}>
-                            <Copy size={14} /> 复制
-                          </button>
-                        </div>
-                      </div>
-                      <div className="mem-promo-card">
-                        <div className="mem-promo-card__left">
-                          <span className="mem-promo-card__code">WELCOME2000</span>
-                          <span className="mem-promo-card__tag">设计抵扣券</span>
-                        </div>
-                        <div className="mem-promo-card__right">
-                          <span className="mem-promo-card__discount">减 ¥2000</span>
-                          <button className="mem-promo-card__copy" onClick={() => navigator.clipboard.writeText('WELCOME2000')}>
-                            <Copy size={14} /> 复制
-                          </button>
-                        </div>
-                      </div>
+                      {promos.length === 0 ? (
+                        <div className="mem-promo-empty">暂无可用优惠码</div>
+                      ) : promos.map((promo) => {
+                        const available = promo.memberStatus === 'AVAILABLE'
+                        const statusLabel = getMemberPromoStatusLabel(promo.memberStatus, promo.usedBySamePhone)
+                        return (
+                          <div key={promo.id} className={`mem-promo-card ${available ? '' : 'mem-promo-card--inactive'}`}>
+                            <div className="mem-promo-card__left">
+                              <div className="mem-promo-card__top">
+                                <span className="mem-promo-card__code">{promo.code}</span>
+                                <span className={`mem-promo-card__status mem-promo-card__status--${promo.memberStatus.toLowerCase()}`}>
+                                  {statusLabel}
+                                </span>
+                              </div>
+                              {promo.label && <span className="mem-promo-card__tag">{promo.label}</span>}
+                              <span className="mem-promo-card__meta">
+                                {promo.memberStatus === 'USED' && promo.usedAt
+                                  ? `核销时间：${promo.usedAt.slice(0, 10)}`
+                                  : formatPromoValidity(promo.validFrom, promo.validUntil)}
+                              </span>
+                            </div>
+                            <div className="mem-promo-card__right">
+                              <span className="mem-promo-card__discount">
+                                {formatPromoBenefit(promo.discount, promo.amount)}
+                              </span>
+                              <button
+                                type="button"
+                                className="mem-promo-card__copy"
+                                disabled={!available}
+                                onClick={() => copyPromoCode(promo.code)}
+                              >
+                                {copiedCode === promo.code ? (
+                                  <><Check size={14} /> 已复制</>
+                                ) : available ? (
+                                  <><Copy size={14} /> 复制</>
+                                ) : (
+                                  statusLabel
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
                     </div>
                   </div>
                 </div>

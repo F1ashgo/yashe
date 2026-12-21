@@ -133,7 +133,7 @@ export class TourEngine {
   private walkPitch = 0
   private walkVel = new THREE.Vector3()
   private keys: Record<string, boolean> = {}
-  private padMove = { fwd: 0, right: 0 }
+  private padMove = { fwd: 0, right: 0, up: 0 }
   private draggingLook = false
   private lookPointerId: number | null = null
   private lastMouse: [number, number] = [0, 0]
@@ -416,7 +416,12 @@ export class TourEngine {
   }
 
   setPadMove(fwd: number, right: number) {
-    this.padMove = { fwd, right }
+    this.padMove.fwd = fwd
+    this.padMove.right = right
+  }
+
+  setPadUp(up: number) {
+    this.padMove.up = up
   }
 
   setHotspotElements(els: (HTMLElement | null)[]) {
@@ -764,7 +769,7 @@ export class TourEngine {
 
   private onBlur = () => {
     this.keys = {}
-    this.padMove = { fwd: 0, right: 0 }
+    this.padMove = { fwd: 0, right: 0, up: 0 }
   }
 
   private onPointerLockChange = () => {
@@ -836,7 +841,7 @@ export class TourEngine {
       const speed = k.ShiftLeft || k.ShiftRight ? 2.6 : k.AltLeft || k.AltRight ? 0.65 : 1.45
       const fwdIn = (k.ArrowUp || k.KeyW ? 1 : 0) - (k.ArrowDown || k.KeyS ? 1 : 0) + this.padMove.fwd
       const rightIn = (k.ArrowRight || k.KeyD ? 1 : 0) - (k.ArrowLeft || k.KeyA ? 1 : 0) + this.padMove.right
-      const upIn = (k.KeyE ? 1 : 0) - (k.KeyQ ? 1 : 0)
+      const upIn = (k.KeyE ? 1 : 0) - (k.KeyQ ? 1 : 0) + this.padMove.up
       const fwd = new THREE.Vector3(-Math.sin(this.walkYaw), 0, -Math.cos(this.walkYaw))
       const right = new THREE.Vector3(Math.cos(this.walkYaw), 0, -Math.sin(this.walkYaw))
       const targetVel = new THREE.Vector3().addScaledVector(fwd, fwdIn * speed).addScaledVector(right, rightIn * speed)

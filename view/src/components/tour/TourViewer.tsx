@@ -1,4 +1,4 @@
-import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus, Compass, Layers } from 'lucide-react'
+import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus, Compass, Layers, ChevronUp, ChevronDown } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL } from '../../config/api'
 import type { LightingMode, SceneType, TourAnnotation, TourDetail, Vec3 } from '../../types/tour'
@@ -289,6 +289,13 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     onPointerLeave: () => engine?.setPadMove(0, 0),
   })
 
+  const elevHandlers = (up: number) => ({
+    onPointerDown: (e: React.PointerEvent) => { e.stopPropagation(); engine?.setPadUp(up) },
+    onPointerUp: (e: React.PointerEvent) => { e.stopPropagation(); engine?.setPadUp(0) },
+    onPointerCancel: () => engine?.setPadUp(0),
+    onPointerLeave: () => engine?.setPadUp(0),
+  })
+
   const closeMobileSheets = useCallback(() => {
     setPanel(false)
     setGalleryOpen(false)
@@ -522,7 +529,18 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
 
           {isMobile && !ui.isBird && !annMode && !anySheetOpen && (
             <div className="tv-joystick-zone">
-              <VirtualJoystick onMove={(fwd, right) => engine.setPadMove(fwd, right)} />
+              <div className="tv-joystick-row">
+                <VirtualJoystick onMove={(fwd, right) => engine.setPadMove(fwd, right)} />
+                <div className="tv-elev-pad tv-glass" role="group" aria-label="视角高度">
+                  <button type="button" className="tv-elev-btn" aria-label="升高视角" {...elevHandlers(1)}>
+                    <ChevronUp size={18} />
+                  </button>
+                  <span className="tv-elev-label">高度</span>
+                  <button type="button" className="tv-elev-btn" aria-label="降低视角" {...elevHandlers(-1)}>
+                    <ChevronDown size={18} />
+                  </button>
+                </div>
+              </div>
               <span className="tv-joystick-hint">摇杆移动 · 滑屏环视</span>
             </div>
           )}

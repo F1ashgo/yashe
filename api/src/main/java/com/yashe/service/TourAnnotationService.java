@@ -60,7 +60,11 @@ public class TourAnnotationService {
 
     public List<TourAnnotationView> listForTour(Long tourId, AuthenticatedUser principal) {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
-        return annotationMapper.findByTourId(tour.getId()).stream().map(this::toView).toList();
+        return listByTourId(tour.getId());
+    }
+
+    List<TourAnnotationView> listByTourId(Long tourId) {
+        return annotationMapper.findByTourId(tourId).stream().map(this::toView).toList();
     }
 
     public TourAnnotationView create(
@@ -70,6 +74,19 @@ public class TourAnnotationService {
         AuthenticatedUser principal
     ) {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
+        return createInternal(tour.getId(), principal.userId(), req, photo);
+    }
+
+    TourAnnotationView createForGuest(Long tourId, TourAnnotationCreateRequest req, MultipartFile photo) {
+        return createInternal(tourId, null, req, photo);
+    }
+
+    private TourAnnotationView createInternal(
+        Long tourId,
+        Long userId,
+        TourAnnotationCreateRequest req,
+        MultipartFile photo
+    ) {
         if (req == null) throw new TourException(400, "批注参数不能为空");
 
         String content = cleanText(req.getContent(), MAX_CONTENT_LEN);
@@ -88,15 +105,15 @@ public class TourAnnotationService {
         Path savedPhoto = null;
         try {
             if (photo != null && !photo.isEmpty()) {
-                SavedPhoto saved = savePhoto(tour.getId(), photo);
+                SavedPhoto saved = savePhoto(tourId, photo);
                 storedName = saved.storedName();
                 contentType = saved.contentType();
                 savedPhoto = saved.path();
             }
 
             TourAnnotation entity = new TourAnnotation();
-            entity.setTourId(tour.getId());
-            entity.setUserId(principal.userId());
+            entity.setTourId(tourId);
+            entity.setUserId(userId);
             entity.setCategory(category);
             entity.setContent(content);
             entity.setPosX(pos[0]);
@@ -118,7 +135,7 @@ public class TourAnnotationService {
             throw e;
         } catch (IOException e) {
             deleteQuietly(savedPhoto);
-            LOG.error("Failed to save annotation photo for tour {}", tour.getId(), e);
+            LOG.error("Failed to save annotation photo for tour {}", tourId, e);
             throw new TourException(500, "保存批注参考图失败");
         }
     }
@@ -226,11 +243,15 @@ public class TourAnnotationService {
 
     public StoredAsset loadPhoto(Long tourId, Long annotationId, AuthenticatedUser principal) {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
-        TourAnnotation existing = requireForTour(tour.getId(), annotationId);
+        return loadPhotoForTour(tour.getId(), annotationId);
+    }
+
+    StoredAsset loadPhotoForTour(Long tourId, Long annotationId) {
+        TourAnnotation existing = requireForTour(tourId, annotationId);
         if (existing.getPhotoStoredName() == null || existing.getPhotoStoredName().isBlank()) {
             throw TourException.notFound();
         }
-        Path path = resolvePhoto(tour.getId(), existing.getPhotoStoredName());
+        Path path = resolvePhoto(tourId, existing.getPhotoStoredName());
         if (path == null || !Files.isRegularFile(path)) {
             throw TourException.notFound();
         }
@@ -302,13 +323,14 @@ public class TourAnnotationService {
     }
 
     private TourAnnotationView toView(TourAnnotation a) {
+        String displayUser = a.getUserId() == null ? "访客" : a.getUserName();
         return new TourAnnotationView(
             a.getId(),
             a.getTourId(),
             a.getTourTitle(),
             a.getTourBadge(),
             a.getUserId(),
-            a.getUserName(),
+            displayUser,
             a.getUserEmail(),
             a.getCategory(),
             a.getContent(),

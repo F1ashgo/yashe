@@ -103,12 +103,16 @@ public class InteractiveTourService {
 
     public StoredAsset loadAsset(Long tourId, String assetKey, AuthenticatedUser principal) {
         InteractiveTour tour = requireViewable(tourId, principal);
+        return loadAssetByTourId(tour.getId(), assetKey);
+    }
+
+    StoredAsset loadAssetByTourId(Long tourId, String assetKey) {
         if (assetKey == null || !ASSET_KEY.matcher(assetKey).matches()) throw TourException.notFound();
-        TourAsset asset = assetMapper.findByTourIdAndKey(tour.getId(), assetKey);
+        TourAsset asset = assetMapper.findByTourIdAndKey(tourId, assetKey);
         if (asset == null) throw TourException.notFound();
-        Path path = resolveStored(tour.getId(), asset.getStoredName());
+        Path path = resolveStored(tourId, asset.getStoredName());
         if (path == null || !Files.isRegularFile(path)) {
-            LOG.warn("Tour asset file missing: tour={} key={}", tour.getId(), assetKey);
+            LOG.warn("Tour asset file missing: tour={} key={}", tourId, assetKey);
             throw TourException.notFound();
         }
         try {

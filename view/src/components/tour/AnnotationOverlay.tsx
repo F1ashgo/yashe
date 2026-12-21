@@ -32,11 +32,13 @@ export async function fetchAnnotationPhotoUrl(
   annotationId: number,
   token: string,
   signal?: AbortSignal,
+  shareToken?: string,
 ): Promise<string> {
-  const res = await fetch(`${API_BASE_URL}/tours/${tourId}/annotations/${annotationId}/photo`, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  })
+  const url = shareToken
+    ? `${API_BASE_URL}/share/tours/${encodeURIComponent(shareToken)}/plans/${tourId}/annotations/${annotationId}/photo`
+    : `${API_BASE_URL}/tours/${tourId}/annotations/${annotationId}/photo`
+  const headers: Record<string, string> = shareToken ? {} : { Authorization: `Bearer ${token}` }
+  const res = await fetch(url, { headers, signal })
   if (!res.ok) throw new Error('无法加载参考图')
   return URL.createObjectURL(await res.blob())
 }
@@ -45,12 +47,14 @@ export function AnnotationPhotoThumb({
   tourId,
   annotationId,
   token,
+  shareToken,
   cacheKey,
   onZoom,
 }: {
   tourId: number
   annotationId: number
   token: string
+  shareToken?: string
   cacheKey?: string
   onZoom?: (url: string) => void
 }) {
@@ -58,14 +62,14 @@ export function AnnotationPhotoThumb({
   useEffect(() => {
     const controller = new AbortController()
     let created: string | null = null
-    fetchAnnotationPhotoUrl(tourId, annotationId, token, controller.signal)
+    fetchAnnotationPhotoUrl(tourId, annotationId, token, controller.signal, shareToken)
       .then((u) => { created = u; setUrl(u) })
       .catch(() => {})
     return () => {
       controller.abort()
       if (created) URL.revokeObjectURL(created)
     }
-  }, [tourId, annotationId, token, cacheKey])
+  }, [tourId, annotationId, token, shareToken, cacheKey])
 
   if (!url) return null
   return (
@@ -78,12 +82,13 @@ export function AnnotationPhotoThumb({
 interface AnnotationDraftModalProps {
   tourId: number
   token: string
+  shareToken?: string
   draft: { pos: Vec3; view: ViewSnapshot }
   onCancel: () => void
   onCreated: (created: TourAnnotation) => void
 }
 
-export function AnnotationDraftModal({ tourId, token, draft, onCancel, onCreated }: AnnotationDraftModalProps) {
+export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCancel, onCreated }: AnnotationDraftModalProps) {
   const [category, setCategory] = useState<AnnotationCategory>('material')
   const [content, setContent] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
@@ -130,9 +135,13 @@ export function AnnotationDraftModal({ tourId, token, draft, onCancel, onCreated
       const fd = new FormData()
       fd.append('payload', JSON.stringify(payload))
       if (photo) fd.append('photo', photo)
-      const res = await fetch(`${API_BASE_URL}/tours/${tourId}/annotations`, {
+      const url = shareToken
+        ? `${API_BASE_URL}/share/tours/${encodeURIComponent(shareToken)}/plans/${tourId}/annotations`
+        : `${API_BASE_URL}/tours/${tourId}/annotations`
+      const headers: Record<string, string> = shareToken ? {} : { Authorization: `Bearer ${token}` }
+      const res = await fetch(url, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers,
         body: fd,
       })
       const json = await res.json().catch(() => ({}))
@@ -207,6 +216,9 @@ export function AnnotationDraftModal({ tourId, token, draft, onCancel, onCreated
 interface AnnotationDrawerProps {
   tourId: number
   token: string
+  shareToken?: string
+  guestMode?: boolean
+  allowComments?: boolean
   annotations: TourAnnotation[]
   selectedId: number | null
   showResolved: boolean
@@ -222,6 +234,9 @@ interface AnnotationDrawerProps {
 export function AnnotationDrawer({
   tourId,
   token,
+  shareToken,
+  guestMode,
+  allowComments = true,
   annotations,
   selectedId,
   showResolved,
@@ -372,7 +387,7 @@ export function AnnotationDrawer({
       {err && <div className="tv-ann-err">{err}</div>}
 
       {visible.length === 0 ? (
-        <div className="tv-ann-empty">暂无批注{!adminPreview ? '，可点击顶栏「批注模式」在 3D 中点选位置留言' : ''}</div>
+        <div className="tv-ann-empty">暂无批注{!adminPreview && allowComments ? '，可点击顶栏「批注模式」在 3D 中点选位置留言' : ''}</div>
       ) : (
         <div className="tv-ann-list">
           {visible.map((ann) => {
@@ -434,7 +449,7 @@ export function AnnotationDrawer({
                       </div>
                     )}
                     {!editPhotoPreview && ann.hasPhoto && !editRemovePhoto && (
-                      <AnnotationPhotoThumb tourId={tourId} annotationId={ann.id} token={token} cacheKey={ann.updatedAt} onZoom={onZoomPhoto} />
+                      <AnnotationPhotoThumb tourId={tourId} annotationId={ann.id} token={token} shareToken={shareToken} cacheKey={ann.updatedAt} onZoom={onZoomPhoto} />
                     )}
                     <div className="tv-ann-card__actions">
                       <button type="button" onClick={() => { setEditingId(null); setEditPhoto(null); setEditRemovePhoto(false) }}>取消</button>
@@ -449,7 +464,7 @@ export function AnnotationDrawer({
 
                 {!isEditing && ann.hasPhoto && (
                   <div onClick={(e) => e.stopPropagation()}>
-                    <AnnotationPhotoThumb tourId={tourId} annotationId={ann.id} token={token} cacheKey={ann.updatedAt} onZoom={onZoomPhoto} />
+                    <AnnotationPhotoThumb tourId={tourId} annotationId={ann.id} token={token} shareToken={shareToken} cacheKey={ann.updatedAt} onZoom={onZoomPhoto} />
                   </div>
                 )}
 
@@ -460,7 +475,7 @@ export function AnnotationDrawer({
                   </div>
                 )}
 
-                {!adminPreview && ann.status === 'open' && !isEditing && (
+                {!adminPreview && !guestMode && ann.status === 'open' && !isEditing && (
                   <div className="tv-ann-card__actions" onClick={(e) => e.stopPropagation()}>
                     <button type="button" onClick={() => startEdit(ann)}>
                       <Pencil size={12} /> 编辑

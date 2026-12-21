@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yashe.mapper.TourShareLinkMapper">
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO tour_share_links (tour_id, share_token, allow_comments, expires_at, created_by)
+    VALUES (#{tourId}, #{shareToken}, #{allowComments}, #{expiresAt}, #{createdBy})
+  </insert>
+
+  <update id="update">
+    UPDATE tour_share_links
+    SET share_token = #{shareToken},
+        allow_comments = #{allowComments},
+        expires_at = #{expiresAt},
+        updated_at = CURRENT_TIMESTAMP
+    WHERE tour_id = #{tourId}
+  </update>
+
+  <delete id="deleteByTourId">
+    DELETE FROM tour_share_links WHERE tour_id = #{tourId}
+  </delete>
+
+  <select id="findByTourId" resultType="com.yashe.entity.TourShareLink">
+    SELECT id, tour_id, share_token, allow_comments, expires_at, created_by, created_at, updated_at
+    FROM tour_share_links
+    WHERE tour_id = #{tourId}
+  </select>
+
+  <select id="findByToken" resultType="com.yashe.entity.TourShareLink">
+    SELECT id, tour_id, share_token, allow_comments, expires_at, created_by, created_at, updated_at
+    FROM tour_share_links
+    WHERE share_token = #{token}
+  </select>
+
+</mapper>

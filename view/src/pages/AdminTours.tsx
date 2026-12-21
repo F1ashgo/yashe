@@ -1,9 +1,10 @@
 import FinishEditor from '../components/tour/FinishEditor'
 import ZipImportModal from '../components/tour/ZipImportModal'
 import AdminTourAnnotations from '../components/tour/AdminTourAnnotations'
+import ShareLinkModal from '../components/tour/ShareLinkModal'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { ArrowLeft, Box, Copy, Eye, FileJson, FolderArchive, ImageIcon, MapPin, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Box, Copy, Eye, FileJson, FolderArchive, ImageIcon, MapPin, Plus, RefreshCw, Search, Share2, Trash2, Upload } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
 import { TOUR_CONFIG_SKELETON, type SceneType, type TourAssetMeta, type TourDetail, type TourSceneConfig, type TourSummary } from '../types/tour'
@@ -85,6 +86,7 @@ function TourList() {
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [preview, setPreview] = useState<{ tour: TourDetail; annotationId?: number | null } | null>(null)
   const [zipOpen, setZipOpen] = useState(false)
+  const [shareTour, setShareTour] = useState<TourSummary | null>(null)
   const [tab, setTab] = useState<'tours' | 'annotations'>('tours')
   const [annTourFilter, setAnnTourFilter] = useState<number | null>(null)
   const [openAnnCount, setOpenAnnCount] = useState<number>(0)
@@ -247,6 +249,7 @@ function TourList() {
                     <td>
                       <div className="dash-tour-actions">
                         <button type="button" onClick={() => openPreview(t.id)}><Eye size={14} /> 预览</button>
+                        <button type="button" onClick={() => setShareTour(t)}><Share2 size={14} /> 分享</button>
                         <button type="button" onClick={() => setParams({ edit: String(t.id) })}>编辑</button>
                         {t.status === 1
                           ? <button type="button" onClick={() => setTourStatus(t, 0)}>下架</button>
@@ -280,6 +283,14 @@ function TourList() {
           onImported={load}
           onPreview={(t) => setPreview({ tour: t })}
           onEdit={(id) => { setZipOpen(false); setParams({ edit: String(id) }) }}
+        />
+      )}
+
+      {shareTour && (
+        <ShareLinkModal
+          tour={shareTour}
+          request={request}
+          onClose={() => setShareTour(null)}
         />
       )}
 

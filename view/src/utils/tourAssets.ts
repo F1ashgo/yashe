@@ -21,21 +21,30 @@ export function tourAssetUrl(tourId: number, assetKey: string): string {
   return `${API_BASE_URL}/tours/${tourId}/assets/${encodeURIComponent(assetKey)}`
 }
 
-async function fetchAsset(tourId: number, assetKey: string, token: string, signal?: AbortSignal): Promise<Blob> {
-  const res = await fetch(tourAssetUrl(tourId, assetKey), {
-    headers: { Authorization: `Bearer ${token}` },
-    signal,
-  })
-  if (res.status === 401) throw new TourAuthExpiredError()
+export function sharedTourAssetUrl(shareToken: string, planId: number, assetKey: string): string {
+  return `${API_BASE_URL}/share/tours/${encodeURIComponent(shareToken)}/plans/${planId}/assets/${encodeURIComponent(assetKey)}`
+}
+
+async function fetchAsset(
+  tourId: number,
+  assetKey: string,
+  token: string,
+  signal?: AbortSignal,
+  shareToken?: string,
+): Promise<Blob> {
+  const url = shareToken ? sharedTourAssetUrl(shareToken, tourId, assetKey) : tourAssetUrl(tourId, assetKey)
+  const headers: Record<string, string> = shareToken ? {} : { Authorization: `Bearer ${token}` }
+  const res = await fetch(url, { headers, signal })
+  if (!shareToken && res.status === 401) throw new TourAuthExpiredError()
   if (!res.ok) throw new TourAssetError(res.status, `素材加载失败：${assetKey}`)
   return res.blob()
 }
 
 /**
- * 通过鉴权接口加载私有素材，并在会话内缓存为 blob: URL。
+ * 通过鉴权接口（或公开分享 token 接口）加载私有素材，并在会话内缓存为 blob: URL。
  * 卸载时必须调用 revokeAll() 释放内存。
  */
-export function createTourAssetLoader(tourId: number, token: string) {
+export function createTourAssetLoader(tourId: number, token: string, shareToken?: string) {
   const urls = new Map<string, string>()
   const pending = new Map<string, Promise<string>>()
   const controller = new AbortController()
@@ -45,7 +54,7 @@ export function createTourAssetLoader(tourId: number, token: string) {
     if (cached) return Promise.resolve(cached)
     const inFlight = pending.get(assetKey)
     if (inFlight) return inFlight
-    const p = fetchAsset(tourId, assetKey, token, controller.signal)
+    const p = fetchAsset(tourId, assetKey, token, controller.signal, shareToken)
       .then((blob) => {
         const url = URL.createObjectURL(blob)
         urls.set(assetKey, url)
@@ -57,7 +66,7 @@ export function createTourAssetLoader(tourId: number, token: string) {
   }
 
   const getArrayBuffer = async (assetKey: string): Promise<ArrayBuffer> => {
-    const blob = await fetchAsset(tourId, assetKey, token, controller.signal)
+    const blob = await fetchAsset(tourId, assetKey, token, controller.signal, shareToken)
     return blob.arrayBuffer()
   }
 

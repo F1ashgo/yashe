@@ -21,11 +21,12 @@ const AdminContents = lazy(() => import('./pages/AdminContents'))
 const AdminPromos = lazy(() => import('./pages/AdminPromos'))
 const AdminTours = lazy(() => import('./pages/AdminTours'))
 const MemberTourView = lazy(() => import('./pages/MemberTourView'))
+const SharedTourView = lazy(() => import('./pages/SharedTourView'))
 
 function App() {
   const location = useLocation()
   const isAdmin = location.pathname.startsWith('/admin')
-  const isTourViewer = location.pathname.startsWith('/member/tours/')
+  const isTourViewer = location.pathname.startsWith('/member/tours/') || location.pathname.startsWith('/share/tour/')
 
   // 全屏 3D 查看器：不渲染网站侧栏 / 页头 / 页脚
   if (isTourViewer) {
@@ -33,6 +34,7 @@ function App() {
       <Suspense fallback={<div className="tour-route-loading">3D 互动方案加载中…</div>}>
         <Routes>
           <Route path="/member/tours/:id" element={<MemberTourView />} />
+          <Route path="/share/tour/:token" element={<SharedTourView />} />
         </Routes>
       </Suspense>
     )

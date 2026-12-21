@@ -35,6 +35,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/contact/send").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/social-media", "/api/social-media/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/share/tours/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/share/tours/**").permitAll()
                 .requestMatchers("/api/uploads/**").permitAll()
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/auth/me", "/api/notifications/**", "/api/reviews/**", "/api/promos/**", "/api/tours/**").authenticated()

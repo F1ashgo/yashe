@@ -33,6 +33,10 @@ export interface TourViewerProps {
   onCapture?: (view: ViewSnapshot) => void
   /** 打开查看器后自动定位到指定批注（供后台「在 3D 中定位」使用） */
   initialAnnotationId?: number | null
+  /** 公开免登录分享模式下的 shareToken */
+  shareToken?: string
+  /** 公开分享模式下是否允许访客提交新批注（默认 true） */
+  allowComments?: boolean
 }
 
 type Phase =
@@ -65,7 +69,8 @@ function useIsMobileViewer() {
   return mobile
 }
 
-function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture, initialAnnotationId }: TourViewerProps) {
+function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture, initialAnnotationId, shareToken, allowComments = true }: TourViewerProps) {
+  const canCreateAnnotation = !adminPreview && allowComments
   const isMobile = useIsMobileViewer()
   const [clean, setClean] = useState(false)
   const [panel, setPanel] = useState(() => !window.matchMedia(MOBILE_MEDIA).matches)
@@ -115,7 +120,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
       return
     }
     let cancelled = false
-    const loader = createTourAssetLoader(tour.id, token)
+    const loader = createTourAssetLoader(tour.id, token, shareToken)
     loaderRef.current = loader
     const imageKeys = collectImageAssetKeys(config)
     setPhase({ kind: 'loading' })
@@ -182,7 +187,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
       loader.revokeAll()
       loaderRef.current = null
     }
-  }, [tour.id, tour.sceneType, tour.modelAssetKey, token, config, initialView])
+  }, [tour.id, tour.sceneType, tour.modelAssetKey, token, shareToken, config, initialView])
 
   // engine 就绪后绑定热点与小地图 DOM
   useEffect(() => {
@@ -197,10 +202,11 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   useEffect(() => {
     initialAnnHandled.current = false
     const controller = new AbortController()
-    fetch(`${API_BASE_URL}/tours/${tour.id}/annotations`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: controller.signal,
-    })
+    const url = shareToken
+      ? `${API_BASE_URL}/share/tours/${encodeURIComponent(shareToken)}/plans/${tour.id}/annotations`
+      : `${API_BASE_URL}/tours/${tour.id}/annotations`
+    const headers: Record<string, string> = shareToken ? {} : { Authorization: `Bearer ${token}` }
+    fetch(url, { headers, signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) return
         const json = await res.json()
@@ -210,7 +216,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [tour.id, token])
+  }, [tour.id, token, shareToken])
 
   // 同步批注模式到引擎
   useEffect(() => {
@@ -425,7 +431,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 onCompare && <button type="button" className="tv-glass tv-icon-btn" onClick={() => onCompare(engine.captureView())}>{compareLabel}</button>
               )}
               <button type="button" className="tv-glass tv-icon-btn" title="隐藏界面" aria-label="隐藏界面" onClick={() => { closeMobileSheets(); setAnnMode(false); setClean(true) }}><EyeOff size={16} /></button>
-              {!isMobile && !adminPreview && (
+              {!isMobile && canCreateAnnotation && (
                 <button
                   type="button"
                   className={`tv-glass tv-icon-btn${annMode ? ' is-active' : ''}`}
@@ -584,7 +590,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 {ui.lighting === 'day' ? <Sun size={17} /> : ui.lighting === 'dusk' ? <Sunset size={17} /> : <Moon size={17} />}
                 <span>光线</span>
               </button>
-              {!adminPreview && (
+              {canCreateAnnotation && (
                 <button
                   type="button"
                   className={`tv-dock-btn${annMode ? ' is-active' : ''}`}
@@ -658,6 +664,9 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
             <AnnotationDrawer
               tourId={tour.id}
               token={token}
+              shareToken={shareToken}
+              guestMode={Boolean(shareToken)}
+              allowComments={allowComments}
               annotations={annotations}
               selectedId={selectedAnnId}
               showResolved={showResolvedPins}
@@ -679,6 +688,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
             <AnnotationDraftModal
               tourId={tour.id}
               token={token}
+              shareToken={shareToken}
               draft={annDraft}
               onCancel={() => setAnnDraft(null)}
               onCreated={(created) => {

@@ -99,10 +99,7 @@
 .tv-crosshair { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.7); pointer-events: none; z-index: 30; }
 
 /* ---------- bottom ---------- */
-.tv-hud { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 8px 15px; z-index: 20; display: flex; align-items: center; gap: 12px; font-size: 12px; max-width: calc(100% - 520px); min-width: 0; }
-.tv-hud__pill { padding: 4px 10px; border-radius: 999px; background: rgba(212,163,115,0.2); color: #f4dbc0; font-weight: 600; font-size: 11px; white-space: nowrap; }
-.tv-hud__desc { color: #dcd5cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tv-walkpad { position: absolute; bottom: 62px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 12px; z-index: 20; }
+.tv-walkpad { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 12px; z-index: 20; }
 .tv-walk-btn { width: 34px; height: 30px; border-radius: 8px; border: 1px solid var(--tv-border); background: rgba(255,255,255,0.08); color: #fff; font-size: 13px; cursor: pointer; touch-action: none; }
 .tv-walk-btn:active { background: var(--tv-accent); color: #111; }
 .tv-walk-hint { font-size: 11px; color: var(--tv-sub); margin-left: 4px; white-space: nowrap; }
@@ -132,6 +129,5 @@
 .tv-warning { position: absolute; top: 84px; left: 50%; transform: translateX(-50%); z-index: 30; padding: 8px 14px; font-size: 12px; color: #f3c98a; border-color: rgba(224,160,60,0.5); max-width: 560px; }
 
 @media (max-width: 1100px) {
-  .tv-hud { display: none; }
   .tv-walk-hint { display: none; }
 }

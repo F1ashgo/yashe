@@ -156,10 +156,6 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   }, [])
 
   const engine = engineRef.current
-  const currentPov = useMemo(() => {
-    if (!ui) return null
-    return config.povs[ui.room]?.find((p) => p.id === ui.povId) ?? null
-  }, [config.povs, ui])
   const photo = useMemo(() => (ui
     ? resolveRoomPhoto(config, { room: ui.room, povId: ui.povId })
     : null), [config, ui])
@@ -322,12 +318,6 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               </span>
             </div>
           )}
-
-          {/* 底部 HUD */}
-          <div className="tv-hud tv-glass">
-            <span className="tv-hud__pill">{currentPov?.name}</span>
-            {currentPov?.desc && <span className="tv-hud__desc">{currentPov.desc}</span>}
-          </div>
 
           {/* 右下：实景图 + 小地图 */}
           {(photo || config.minimap) && (

@@ -1,5 +1,5 @@
 /* 3D 方案管理 — 沿用 Dashboard.css 的浅色后台风格 */
-.dash-tour-toolbar { display: grid; grid-template-columns: 1fr 150px auto auto; gap: 10px; margin-bottom: 14px; align-items: stretch; }
+.dash-tour-toolbar { display: grid; grid-template-columns: 1fr 150px auto auto auto; gap: 10px; margin-bottom: 14px; align-items: stretch; }
 .dash-tour-toolbar .dash-search { margin-bottom: 0; }
 .dash-tour-toolbar select { padding: 10px 12px; border: 1px solid var(--color-gray-light); border-radius: 6px; background: #fff; color: var(--color-dark); font-size: 0.85rem; }
 
@@ -84,3 +84,33 @@
   .dash-member-tours { padding: 14px 16px 16px; }
   .dash-member-tours__row { flex-direction: column; align-items: flex-start; }
 }
+
+.dash-tour-finishes { margin: 14px 0; }
+.dash-tour-finishes summary { cursor: pointer; font-weight: 600; }
+.dash-tour-finishes > div, .dash-tour-finishes label { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.dash-tour-finishes > div { margin-top: 10px; gap: 24px; }
+.dash-tour-finishes input[type=color] { width: 48px; height: 32px; }
+
+/* ZIP 导入弹窗 */
+.dash-zip-backdrop { position: fixed; inset: 0; z-index: 900; background: rgba(18, 16, 14, 0.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.dash-zip-modal { width: 100%; max-width: 660px; max-height: 88vh; display: flex; flex-direction: column; background: #fff; border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24); overflow: hidden; }
+.dash-zip-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--color-gray-light); }
+.dash-zip-head h3 { margin: 0 0 4px; display: flex; align-items: center; gap: 8px; font-size: 1rem; color: var(--color-dark); }
+.dash-zip-head p { margin: 0; font-size: 0.8rem; color: var(--color-gray); }
+.dash-zip-close { background: none; border: none; color: var(--color-gray); cursor: pointer; padding: 4px; border-radius: 4px; }
+.dash-zip-close:hover { background: #f3f1ed; color: var(--color-dark); }
+.dash-zip-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.dash-zip-step { display: flex; flex-direction: column; gap: 8px; }
+.dash-zip-drop { display: flex; align-items: center; gap: 14px; padding: 22px 18px; border: 1.5px dashed var(--color-gray-light); border-radius: 8px; background: #fafaf8; color: var(--color-dark); cursor: pointer; transition: var(--transition-fast); }
+.dash-zip-drop:hover, .dash-zip-drop.is-drag { border-color: var(--color-gold); background: rgba(201, 169, 110, 0.08); }
+.dash-zip-report { display: flex; flex-direction: column; gap: 10px; }
+.dash-zip-status { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 6px; font-size: 0.84rem; font-weight: 600; }
+.dash-zip-status.is-ok { background: #eef8f1; color: #1f5f3c; }
+.dash-zip-status.is-err { background: #fff1f1; color: #922; }
+.dash-zip-plans { display: flex; flex-direction: column; gap: 8px; }
+.dash-zip-plan { padding: 11px 13px; border: 1px solid var(--color-gray-light); border-radius: 6px; background: #fafaf8; }
+.dash-zip-plan.has-err { border-color: #dfb0b0; background: #fffafa; }
+.dash-zip-plan__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dash-zip-errors { margin: 8px 0 0; padding-left: 18px; color: #b43; font-size: 0.78rem; line-height: 1.6; }
+.dash-zip-warnings { margin: 6px 0 0; padding-left: 18px; color: #a4691a; font-size: 0.78rem; line-height: 1.6; }
+.dash-zip-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--color-gray-light); background: #fafaf8; }

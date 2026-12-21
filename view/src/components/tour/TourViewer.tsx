@@ -1,10 +1,17 @@
+import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LightingMode, SceneType, TourDetail } from '../../types/tour'
 import { createTourAssetLoader, TourAuthExpiredError, type TourAssetLoader } from '../../utils/tourAssets'
 import { collectImageAssetKeys } from '../../utils/validateTourConfig'
-import { isWebGLAvailable, TourEngine, type EngineState } from './engine/TourEngine'
+import { isWebGLAvailable, TourEngine, type EngineState, type ViewSnapshot } from './engine/TourEngine'
 import { resolveRoomPhoto } from './photoResolver'
 import './TourViewer.css'
+
+export interface PlanSwitchOption {
+  id: number
+  label: string
+  active: boolean
+}
 
 export interface TourViewerProps {
   tour: TourDetail
@@ -15,21 +22,31 @@ export interface TourViewerProps {
   onAuthExpired?: () => void
   /** 后台预览：显示草稿标记及缺失节点提示 */
   adminPreview?: boolean
+  initialView?: ViewSnapshot
+  onCompare?: (view: ViewSnapshot) => void
+  compareLabel?: string
+  planOptions?: PlanSwitchOption[]
+  onSelectPlan?: (id: number, view: ViewSnapshot) => void
+  onCapture?: (view: ViewSnapshot) => void
 }
 
 type Phase =
-  | { kind: 'loading'; loaded: number; total: number }
+  | { kind: 'loading' }
   | { kind: 'ready' }
   | { kind: 'error'; message: string }
   | { kind: 'auth' }
 
+const plainLabel = (text: string) => text.replace(/^\p{Extended_Pictographic}\uFE0F?\s*/u, '')
+
 const LIGHTING: { mode: LightingMode; label: string }[] = [
-  { mode: 'day', label: '☀️ 白天采光' },
-  { mode: 'dusk', label: '🌇 黄昏' },
-  { mode: 'night', label: '🌙 夜晚灯光' },
+  { mode: 'day', label: '日间' },
+  { mode: 'dusk', label: '黄昏' },
+  { mode: 'night', label: '夜景' },
 ]
 
-function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview }: TourViewerProps) {
+function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture }: TourViewerProps) {
+  const [clean, setClean] = useState(false)
+  const [panel, setPanel] = useState(() => window.innerWidth > 760)
   const config = tour.sceneConfig
   const canvasHost = useRef<HTMLDivElement>(null)
   const minimapRef = useRef<HTMLCanvasElement>(null)
@@ -37,7 +54,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   const engineRef = useRef<TourEngine | null>(null)
   const loaderRef = useRef<TourAssetLoader | null>(null)
 
-  const [phase, setPhase] = useState<Phase>({ kind: 'loading', loaded: 0, total: 1 })
+  const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
   const [ui, setUi] = useState<EngineState | null>(null)
   const [images, setImages] = useState<Record<string, string>>({})
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -68,48 +85,52 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     const loader = createTourAssetLoader(tour.id, token)
     loaderRef.current = loader
     const imageKeys = collectImageAssetKeys(config)
-    const total = Math.max(1, imageKeys.length + (needsGlb ? 1 : 0))
-    let loaded = 0
-    const tick = () => {
-      loaded += 1
-      if (!cancelled) setPhase({ kind: 'loading', loaded, total })
-    }
-    setPhase({ kind: 'loading', loaded: 0, total })
+    setPhase({ kind: 'loading' })
+    setImages({})
+    const modelTask = needsGlb && tour.modelAssetKey
+      ? loader.getArrayBuffer(tour.modelAssetKey) : Promise.resolve(null)
 
-    // 一次性预加载全部素材，避免会话中途登录过期导致后续图片加载失败
-    const imageTasks = imageKeys.map((key) =>
-      loader.getImageUrl(key)
-        .then((url) => [key, url] as const)
-        .catch((err) => {
-          if (err instanceof TourAuthExpiredError) throw err
-          return null // 单张图片缺失不影响整体浏览
-        })
-        .finally(tick))
-    const modelTask: Promise<ArrayBuffer | null> = needsGlb && tour.modelAssetKey
-      ? loader.getArrayBuffer(tour.modelAssetKey).finally(tick)
-      : Promise.resolve(null)
-
-    Promise.all([modelTask, Promise.all(imageTasks)])
-      .then(async ([buffer, entries]) => {
+    modelTask
+      .then(async (buffer) => {
         if (cancelled) return
-        const map: Record<string, string> = {}
-        entries.forEach((e) => { if (e) map[e[0]] = e[1] })
-        setImages(map)
         const engine = await TourEngine.create({
           container: host,
           config,
           sceneType,
           model: buffer,
+          loadAssetBuffer: (key) => loader.getArrayBuffer(key),
           onState: (patch) => { if (!cancelled) setUi((prev) => (prev ? { ...prev, ...patch } : (patch as EngineState))) },
         })
         if (cancelled) {
           engine.dispose()
           return
         }
+        if (initialView) engine.restoreView(initialView)
         engineRef.current = engine
         setUi(engine.getState())
         setMissingNodes([...engine.missingNodes])
         setPhase({ kind: 'ready' })
+        // Keep the scene interactive while protected reference images arrive.
+        const queue = [...imageKeys]
+        async function loadPhotos() {
+          while (!cancelled && queue.length) {
+            const key = queue.shift()!
+            try {
+              const url = await loader.getImageUrl(key)
+              if (!cancelled) setImages(prev => ({ ...prev, [key]: url }))
+            } catch (err) {
+              if (err instanceof TourAuthExpiredError) {
+                queue.length = 0
+                if (!cancelled) {
+                  engine.dispose()
+                  engineRef.current = null
+                  setPhase({ kind: 'auth' })
+                }
+              }
+            }
+          }
+        }
+        await Promise.all(Array.from({ length: 3 }, loadPhotos))
       })
       .catch((err) => {
         if (cancelled) return
@@ -128,7 +149,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
       loader.revokeAll()
       loaderRef.current = null
     }
-  }, [tour.id, tour.sceneType, tour.modelAssetKey, token, config])
+  }, [tour.id, tour.sceneType, tour.modelAssetKey, token, config, initialView])
 
   // engine 就绪后绑定热点与小地图 DOM
   useEffect(() => {
@@ -146,7 +167,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (lightboxOpenRef.current) setLightbox(null)
-      else setGalleryOpen(false)
+      else { setGalleryOpen(false); setClean(false) }
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -157,7 +178,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
 
   const engine = engineRef.current
   const photo = useMemo(() => (ui
-    ? resolveRoomPhoto(config, { room: ui.room, povId: ui.povId })
+    ? resolveRoomPhoto(config, ui.photoContext)
     : null), [config, ui])
   const photoUrl = photo ? images[photo.assetKey] : undefined
   const visibleToggles = config.toggles ?? []
@@ -172,7 +193,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   })
 
   return (
-    <div className="tv-root" role="application" aria-label={`${tour.title} 3D 互动方案`}>
+    <div className={`tv-root${clean ? ' tv-clean' : ''}`} role="application" aria-label={`${tour.title} 3D 互动方案`}>
       <div ref={canvasHost} className="tv-canvas-host" />
 
       {phase.kind !== 'ready' && (
@@ -182,10 +203,6 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               <>
                 <div className="tv-spinner" aria-hidden="true" />
                 <p>正在加载 3D 互动方案…</p>
-                <div className="tv-progress" aria-label="加载进度">
-                  <div style={{ width: `${Math.round((phase.loaded / Math.max(phase.total, 1)) * 100)}%` }} />
-                </div>
-                <small>{phase.loaded} / {phase.total} 个素材</small>
               </>
             )}
             {phase.kind === 'error' && (
@@ -206,6 +223,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
 
       {phase.kind === 'ready' && ui && engine && (
         <>
+          {clean && <button type="button" className="tv-restore tv-glass tv-icon-btn" aria-label="显示界面" onClick={() => setClean(false)}><Eye size={17} /></button>}
           {/* 3D 热点 */}
           <div className="tv-hotspots">
             {(config.hotspots ?? []).map((h, i) => (
@@ -217,7 +235,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 onClick={(e) => { e.stopPropagation(); engine.selectPov(h.povId) }}
               >
                 <span className="tv-hotspot__dot" />
-                <span>{h.label}</span>
+                <span>{plainLabel(h.label)}</span>
               </button>
             ))}
           </div>
@@ -240,28 +258,47 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
             <div className="tv-times tv-glass" role="group" aria-label="光线">
               {LIGHTING.map((l) => (
                 <button key={l.mode} type="button" className={`tv-time${ui.lighting === l.mode ? ' is-active' : ''}`} onClick={() => engine.setLighting(l.mode)}>
-                  {l.label}
+                  {l.mode === 'day' ? <Sun size={14} /> : l.mode === 'dusk' ? <Sunset size={14} /> : <Moon size={14} />} {l.label}
                 </button>
               ))}
             </div>
 
             <div className="tv-actions">
+              <button type="button" className="tv-glass tv-icon-btn" aria-expanded={panel} onClick={() => { setGalleryOpen(false); setPanel(!panel) }}>空间</button>
+              {planOptions && planOptions.length > 2 && onSelectPlan ? (
+                <div className="tv-plans tv-glass" role="group" aria-label="方案对比">
+                  {planOptions.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`tv-plan-btn${opt.active ? ' is-active' : ''}`}
+                      onClick={() => onSelectPlan(opt.id, engine.captureView())}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                onCompare && <button type="button" className="tv-glass tv-icon-btn" onClick={() => onCompare(engine.captureView())}>{compareLabel}</button>
+              )}
+              <button type="button" className="tv-glass tv-icon-btn" title="隐藏界面" aria-label="隐藏界面" onClick={() => { setGalleryOpen(false); setClean(true) }}><EyeOff size={16} /></button>
               <button type="button" className={`tv-glass tv-icon-btn${!ui.isBird ? ' is-active' : ''}`} onClick={() => engine.enterWalk()}>
-                🚶 {ui.isBird ? '自由走动 (Walk)' : '锁定鼠标视角'}
+                <Footprints size={15} /> {ui.isBird ? '漫游' : '锁定视角'}
               </button>
               <button type="button" className={`tv-glass tv-icon-btn${ui.touring ? ' is-active' : ''}`} onClick={() => engine.toggleTour()}>
-                {ui.touring ? '⏹ 停止导览' : '🎬 一键导览'}
+                {ui.touring ? <Square size={14} /> : <Play size={14} />} {ui.touring ? '停止' : '导览'}
               </button>
               {gallery.length > 0 && (
-                <button type="button" className={`tv-glass tv-icon-btn${galleryOpen ? ' is-active' : ''}`} onClick={() => setGalleryOpen((v) => !v)}>
-                  🖼️ 实景图
+                <button type="button" className={`tv-glass tv-icon-btn${galleryOpen ? ' is-active' : ''}`} onClick={() => { if (window.innerWidth <= 760) setPanel(false); setGalleryOpen((v) => !v) }}>
+                  <Images size={15} /> 参考图
                 </button>
               )}
             </div>
           </div>
 
           {/* 左侧面板 */}
-          <aside className="tv-left tv-glass">
+          <aside hidden={!panel} className="tv-left tv-glass">
+            {onCapture && <button type="button" className="tv-primary" onClick={() => onCapture(engine.captureView())}>用当前镜头更新所选视角</button>}
             <div>
               <div className="tv-section">空间导览</div>
               <div className="tv-rooms">
@@ -271,9 +308,9 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                     type="button"
                     className={`tv-room${ui.room === r.key ? ' is-active' : ''}`}
                     disabled={!config.povs[r.key]?.length}
-                    onClick={() => engine.selectRoom(r.key)}
+                    onClick={() => { engine.selectRoom(r.key); if (window.innerWidth <= 760) setPanel(false) }}
                   >
-                    {r.label}
+                    {plainLabel(r.label)}
                   </button>
                 ))}
               </div>
@@ -285,7 +322,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 <div className="tv-povs">
                   {config.povs[ui.room].map((p) => (
                     <button key={p.id} type="button" className={`tv-pov${ui.povId === p.id ? ' is-active' : ''}`} onClick={() => engine.selectPov(p.id)}>
-                      <span>{p.name}</span>
+                      <span>{plainLabel(p.name)}</span>
                       {p.tag && <span className="tv-pov__tag">{p.tag}</span>}
                     </button>
                   ))}
@@ -295,12 +332,12 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
 
             {(visibleToggles.length > 0 || (config.hotspots?.length ?? 0) > 0) && (
               <div>
-                <div className="tv-section">互动机关</div>
+                <div className="tv-section">场景设置</div>
                 {visibleToggles.map((t) => (
-                  <ToggleRow key={t.id} label={t.label} on={ui.toggles[t.id] ?? true} onChange={(v) => engine.setToggle(t.id, v)} />
+                  <ToggleRow key={t.id} label={plainLabel(t.label)} on={ui.toggles[t.id] ?? true} onChange={(v) => engine.setToggle(t.id, v)} />
                 ))}
                 {(config.hotspots?.length ?? 0) > 0 && (
-                  <ToggleRow label="📍 3D 互动热点标签" on={ui.hotspotsOn} onChange={(v) => engine.setHotspotsVisible(v)} />
+                  <ToggleRow label="显示热点" on={ui.hotspotsOn} onChange={(v) => engine.setHotspotsVisible(v)} />
                 )}
               </div>
             )}
@@ -319,7 +356,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
             </div>
           )}
 
-          {/* 右下：实景图 + 小地图 */}
+          {/* 右下：参考图 + 小地图 */}
           {(photo || config.minimap) && (
             <div className="tv-mini tv-glass">
               {photo && (
@@ -349,11 +386,11 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
             </div>
           )}
 
-          {/* 右侧实景图库 */}
+          {/* 右侧参考图库 */}
           {galleryOpen && (
-            <aside className="tv-drawer tv-glass" aria-label="实景图">
+            <aside className="tv-drawer tv-glass" aria-label="参考图">
               <div className="tv-drawer__title">
-                <span>🖼️ 实景图对照（点击放大）</span>
+                <span><Images size={15} /> 参考图对照（点击放大）</span>
                 <button type="button" className="tv-close" onClick={() => setGalleryOpen(false)} aria-label="关闭">✕</button>
               </div>
               {gallery.map((section, si) => (

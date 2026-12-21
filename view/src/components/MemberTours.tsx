@@ -25,7 +25,7 @@ function MemberTours() {
     <section className="mem-tours" aria-labelledby="mem-tours-title">
       <div className="mem-tours__head">
         <h3 id="mem-tours-title"><Box size={16} /> 我的 3D 互动方案</h3>
-        <p>设计师为您定制的 1:1 沉浸式空间方案，可自由漫游与切换光线。建议使用电脑浏览器打开。</p>
+        <p>进入方案后可自由漫游、切换光线。有参考图时，右下角的图片会随位置和朝向自动更新。</p>
       </div>
       {tours === null ? (
         <div className="mem-tours__empty">加载中…</div>

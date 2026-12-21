@@ -15,9 +15,9 @@ spring:
 
   servlet:
     multipart:
-      # 全局上限（3D 模型 .glb 需要）；各接口仍单独限制：社交媒体/方案图片 15MB，模型 50MB
-      max-file-size: 50MB
-      max-request-size: 60MB
+      # 全局上限（3D 方案 ZIP 导入包最大 150MB）；各接口仍单独限制：图片 15MB，单模型 50MB
+      max-file-size: 150MB
+      max-request-size: 160MB
       file-size-threshold: 2MB
 
 mybatis:

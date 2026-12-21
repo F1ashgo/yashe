@@ -14,6 +14,7 @@ import com.yashe.config.SecurityConfig;
 import com.yashe.mapper.UserMapper;
 import com.yashe.service.InteractiveTourService;
 import com.yashe.service.TourException;
+import com.yashe.service.TourZipImportService;
 import com.yashe.util.JwtUtil;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,9 @@ class TourControllerSecurityTest {
 
     @MockBean
     private InteractiveTourService tourService;
+
+    @MockBean
+    private TourZipImportService zipImportService;
 
     @MockBean
     private JwtUtil jwtUtil;

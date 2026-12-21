@@ -353,12 +353,17 @@ public class InteractiveTourService {
         for (String key : configValidator.collectImageAssetKeys(root)) {
             if (!TYPE_IMAGE.equals(assetTypes.get(key))) errors.add("配置引用的图片不存在：" + key);
         }
+        for (String key : configValidator.collectModelAssetKeys(root)) {
+            if (!TYPE_MODEL.equals(assetTypes.get(key))) errors.add("配置引用的家具模型不存在：" + key);
+        }
         return errors;
     }
 
     private boolean isReferenced(InteractiveTour tour, String assetKey) {
         if (assetKey.equals(tour.getModelAssetKey()) || assetKey.equals(tour.getCoverAssetKey())) return true;
-        return configValidator.collectImageAssetKeys(parseQuietly(tour.getSceneConfig())).contains(assetKey);
+        JsonNode root = parseQuietly(tour.getSceneConfig());
+        return configValidator.collectImageAssetKeys(root).contains(assetKey)
+            || configValidator.collectModelAssetKeys(root).contains(assetKey);
     }
 
     private String resolveAssetKey(String requestedKey, String originalName, String assetType, String ext) {

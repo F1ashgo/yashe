@@ -1,12 +1,13 @@
+import { prepareMemberTour } from '../utils/memberTour'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
 import type { TourDetail } from '../types/tour'
 import '../components/tour/TourViewer.css'
 
-const TourViewer = lazy(() => import('../components/tour/TourViewer'))
+const PlanComparison = lazy(() => import('../components/tour/PlanComparison'))
 
-type State = { kind: 'loading' } | { kind: 'ready'; tour: TourDetail } | { kind: 'missing' } | { kind: 'error' }
+type State = { kind: 'loading' } | { kind: 'ready'; tour: TourDetail; plan?: 'A' | 'B' } | { kind: 'missing' } | { kind: 'error' }
 
 /** /member/tours/:id — 会员全屏 3D 方案查看页。 */
 function MemberTourView() {
@@ -32,7 +33,8 @@ function MemberTourView() {
         if (res.status === 404 || res.status === 400) { setState({ kind: 'missing' }); return }
         if (!res.ok) { setState({ kind: 'error' }); return }
         const json = await res.json()
-        setState({ kind: 'ready', tour: json.data.tour as TourDetail })
+        const prepared = await prepareMemberTour(json.data.tour as TourDetail)
+        if (!controller.signal.aborted) setState({ kind: 'ready', ...prepared })
       })
       .catch(() => { if (!controller.signal.aborted) setState({ kind: 'error' }) })
     return () => controller.abort()
@@ -45,8 +47,9 @@ function MemberTourView() {
   if (state.kind === 'ready') {
     return (
       <Suspense fallback={<div className="tour-route-loading">3D 查看器加载中…</div>}>
-        <TourViewer
+        <PlanComparison key={state.tour.id}
           tour={state.tour}
+          plan={state.plan}
           token={token}
           backLabel="返回会员中心"
           onBack={back}

@@ -35,6 +35,8 @@ export interface TourWalkZone {
 }
 
 export interface TourRoomPhoto {
+  /** Optional subject on the floor plan in metres [x, z]. */
+  subject?: [number, number]
   assetKey: string
   label: string
   room?: string
@@ -83,8 +85,8 @@ export interface TourMaterialOverride {
   emissiveIntensity?: number
 }
 
-export type TourPrimitive =
-  | {
+export type TourPrimitive = { cutaway?: 'north' | 'south' | 'east' | 'west' } & (
+  {
       type: 'box'
       /** [x1, d1, x2, d2, z1, z2]（z 为高度） */
       bounds: [number, number, number, number, number, number]
@@ -170,12 +172,28 @@ export type TourPrimitive =
       frame?: boolean
       toggleId?: string
     }
+)
+
+export interface TourFurnishing {
+  /** Built-in model name ('chair' | 'sofa' | 'single' | 'double') or uploaded .glb assetKey. */
+  model: string
+  /** Same units as the shell. Axes are X, height and depth. */
+  position: Vec3
+  yaw?: number
+  povId?: string
+}
 
 export interface TourProceduralGeometry {
+  liveMirrors?: boolean
+  edgeShading?: boolean
+  furnishings?: TourFurnishing[]
   /** 坐标单位，默认 mm（与建筑施工图及 Unit 13 一致） */
   units?: 'mm' | 'm'
   ceilingHeight?: number
   materials?: Record<string, TourMaterialOverride>
+  exterior?: boolean
+  /** x, depth, elevation, width, length in geometry units */
+  contacts?: [number, number, number, number, number][]
   shared: TourPrimitive[]
   ceiling?: TourPrimitive[]
 }
@@ -187,6 +205,9 @@ export interface TourInteriorLight {
 }
 
 export interface TourSceneConfig {
+  comparisonTourId?: number
+  /** Multi-plan comparison sibling tour IDs (for projects with 2+ plans). */
+  comparisonTourIds?: number[]
   version: 1
   backgroundColor?: string
   environmentIntensity?: number

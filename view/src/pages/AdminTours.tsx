@@ -1,9 +1,11 @@
+import FinishEditor from '../components/tour/FinishEditor'
+import ZipImportModal from '../components/tour/ZipImportModal'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { ArrowLeft, Box, Copy, Eye, FileJson, ImageIcon, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Box, Copy, Eye, FileJson, FolderArchive, ImageIcon, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
-import { TOUR_CONFIG_SKELETON, type SceneType, type TourAssetMeta, type TourDetail, type TourSummary } from '../types/tour'
+import { TOUR_CONFIG_SKELETON, type SceneType, type TourAssetMeta, type TourDetail, type TourSceneConfig, type TourSummary } from '../types/tour'
 import { fetchProtectedImageUrl } from '../utils/tourAssets'
 import { buildUnit13PlanATemplate, buildUnit13PlanBTemplate } from '../utils/unit13Template'
 import { hasProceduralGeometry, validateTourConfig } from '../utils/validateTourConfig'
@@ -11,6 +13,7 @@ import './Dashboard.css'
 import './AdminTours.css'
 
 const TourViewer = lazy(() => import('../components/tour/TourViewer'))
+const PlanComparison = lazy(() => import('../components/tour/PlanComparison'))
 
 const PAGE_SIZE = 20
 const MAX_IMAGE_MB = 15
@@ -80,6 +83,7 @@ function TourList() {
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [preview, setPreview] = useState<TourDetail | null>(null)
+  const [zipOpen, setZipOpen] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -152,6 +156,7 @@ function TourList() {
               <option value="0">草稿</option>
             </select>
             <button type="button" className="dash-tour-btn" onClick={load} title="刷新"><RefreshCw size={15} /></button>
+            <button type="button" className="dash-tour-btn" onClick={() => setZipOpen(true)}><FolderArchive size={15} /> 导入 ZIP</button>
             <button type="button" className="dash-tour-btn dash-tour-btn--primary" onClick={createHref}><Plus size={15} /> 新建方案</button>
           </div>
 
@@ -209,9 +214,20 @@ function TourList() {
         </section>
       </div>
 
+      {zipOpen && (
+        <ZipImportModal
+          request={request}
+          initialUserId={userId ? Number(userId) : null}
+          onClose={() => setZipOpen(false)}
+          onImported={load}
+          onPreview={(t) => setPreview(t)}
+          onEdit={(id) => { setZipOpen(false); setParams({ edit: String(id) }) }}
+        />
+      )}
+
       {preview && (
         <Suspense fallback={<div className="dash-tour-preview-loading">3D 查看器加载中…</div>}>
-          <TourViewer tour={preview} token={token} adminPreview backLabel="关闭预览" onBack={() => setPreview(null)} />
+          <PlanComparison tour={preview} token={token} adminPreview backLabel="关闭预览" onBack={() => setPreview(null)} />
         </Suspense>
       )}
     </div>
@@ -534,6 +550,19 @@ function TourEditor() {
               {structureErrors.length ? `${structureErrors.length} 个问题` : '✓ 结构有效'}
             </span>
           </div>
+          {!parsed.error && parsed.value && typeof parsed.value === 'object' ? (
+            <label>对比方案 ID（同一户型与坐标系，留空关闭）
+              <input type="number" min="1" step="1" value={(parsed.value as TourSceneConfig).comparisonTourId ?? ''}
+                onChange={event => {
+                  const id = event.target.value
+                  const next = { ...(parsed.value as TourSceneConfig), comparisonTourId: id ? Number(id) : undefined }
+                  setConfigText(JSON.stringify(next, null, 2))
+                }} />
+            </label>
+          ) : null}
+          {!parsed.error && parsed.value && typeof parsed.value === 'object' && form.sceneType !== 'glb' ? (
+            <FinishEditor config={parsed.value as TourSceneConfig} update={next => setConfigText(JSON.stringify(next, null, 2))} />
+          ) : null}
           <JsonEditor value={configText} onChange={setConfigText} />
           <div className="dash-tour-checks">
             <ChecklistBlock title="结构校验" items={structureErrors} okText="配置结构有效，可以保存与预览" />
@@ -544,7 +573,17 @@ function TourEditor() {
 
       {preview && (
         <Suspense fallback={<div className="dash-tour-preview-loading">3D 查看器加载中…</div>}>
-          <TourViewer tour={preview} token={token} adminPreview backLabel="关闭预览" onBack={() => setPreview(null)} />
+          <TourViewer tour={preview} token={token} adminPreview backLabel="关闭预览" onBack={() => setPreview(null)}
+            onCapture={({ state, pos, target }) => {
+              const next = structuredClone(preview.sceneConfig)
+              const pov = next.povs[state.room]?.find(p => p.id === state.povId)
+              if (!pov) return
+              pov.pos = pos
+              pov.target = target
+              setConfigText(JSON.stringify(next, null, 2))
+              setPreview(null)
+              setMessage({ type: 'ok', text: `已更新「${pov.name}」镜头，请保存修改。` })
+            }} />
         </Suspense>
       )}
     </div>

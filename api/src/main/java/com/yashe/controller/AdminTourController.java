@@ -4,7 +4,9 @@ import com.yashe.config.AuthenticatedUser;
 import com.yashe.dto.ApiResponse;
 import com.yashe.dto.TourDetailView;
 import com.yashe.dto.TourUpsertRequest;
+import com.yashe.dto.TourZipImportReport;
 import com.yashe.service.InteractiveTourService;
+import com.yashe.service.TourZipImportService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,9 +27,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/admin/tours")
 public class AdminTourController {
     private final InteractiveTourService tourService;
+    private final TourZipImportService zipImportService;
 
-    public AdminTourController(InteractiveTourService tourService) {
+    public AdminTourController(InteractiveTourService tourService, TourZipImportService zipImportService) {
         this.tourService = tourService;
+        this.zipImportService = zipImportService;
     }
 
     @GetMapping
@@ -86,5 +90,21 @@ public class AdminTourController {
     public ResponseEntity<ApiResponse> deleteAsset(@PathVariable Long id, @PathVariable Long assetId) {
         tourService.deleteAsset(id, assetId);
         return ResponseEntity.ok(ApiResponse.success("素材已删除"));
+    }
+
+    @PostMapping("/import-zip")
+    public ResponseEntity<ApiResponse> importZip(
+        @RequestParam("file") MultipartFile file,
+        @RequestParam("userId") Long userId,
+        @RequestParam(value = "dryRun", defaultValue = "false") boolean dryRun,
+        @AuthenticationPrincipal AuthenticatedUser principal
+    ) {
+        TourZipImportReport report = zipImportService.importZip(
+            file, userId, dryRun, principal == null ? null : principal.userId()
+        );
+        String msg = dryRun
+            ? (report.valid() ? "预检通过，可开始导入" : "预检发现问题，请先修正 ZIP 包")
+            : (report.valid() ? "已成功导入 " + report.createdTours().size() + " 套草稿方案" : "导入校验未通过");
+        return ResponseEntity.ok(ApiResponse.success(msg).put("report", report));
     }
 }

@@ -1,3 +1,6 @@
+import { cameraPhotoContext } from '../photoResolver'
+import { loadFurniture } from './furniture'
+import { createHorizon } from './scenery'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -5,7 +8,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { LightingMode, SceneType, TourPov, TourSceneConfig, TourWalkZone } from '../../../types/tour'
 import { buildProceduralScene, type ProceduralSceneResult } from './proceduralBuilder'
 
+export interface ViewSnapshot extends Pick<TourPov, 'pos' | 'target'> {
+  state: EngineState
+}
+
 export interface EngineState {
+  photoContext: { room: string; povId: string }
   povId: string
   room: string
   isBird: boolean
@@ -21,6 +29,7 @@ export interface EngineOptions {
   config: TourSceneConfig
   sceneType?: SceneType
   model?: ArrayBuffer | null
+  loadAssetBuffer?: (assetKey: string) => Promise<ArrayBuffer>
   onState: (patch: Partial<EngineState>) => void
 }
 
@@ -128,6 +137,14 @@ export class TourEngine {
   private draggingLook = false
   private lastMouse: [number, number] = [0, 0]
   private downXY: [number, number] = [0, 0]
+  private horizon?: ReturnType<typeof createHorizon>
+  private ground?: THREE.Mesh
+  private facades: THREE.Object3D[] = []
+  private occluders: THREE.Mesh[] = []
+  private sight = new THREE.Raycaster()
+  private sightDir = new THREE.Vector3()
+  private nextVisibilityCheck = 0
+  private blocked: boolean[] = []
   private raycaster = new THREE.Raycaster()
   private pointerNdc = new THREE.Vector2()
   private procedural: ProceduralSceneResult | null = null
@@ -147,10 +164,14 @@ export class TourEngine {
 
   static async create(options: EngineOptions): Promise<TourEngine> {
     const model = options.model ? await parseGltf(options.model) : null
-    return new TourEngine(options, model)
+    const furniture = await loadFurniture(
+      options.sceneType === 'glb' ? undefined : options.config.geometry?.furnishings,
+      options.loadAssetBuffer,
+    )
+    return new TourEngine(options, model, furniture)
   }
 
-  private constructor(options: EngineOptions, model: THREE.Group | null) {
+  private constructor(options: EngineOptions, model: THREE.Group | null, furniture: Map<string, THREE.Group>) {
     this.container = options.container
     this.config = options.config
     this.onState = options.onState
@@ -190,11 +211,13 @@ export class TourEngine {
     const contentRoot = new THREE.Group()
     if (model) contentRoot.add(model)
     if (this.config.geometry?.shared?.length && options.sceneType !== 'glb') {
-      this.procedural = buildProceduralScene(this.config.geometry)
+      this.procedural = buildProceduralScene(this.config.geometry, furniture)
+      if (this.procedural.mirrors.length || this.procedural.showerGlass.length) this.camera.layers.enable(1)
       contentRoot.add(this.procedural.root)
     }
 
     contentRoot.traverse((obj) => {
+      if (obj.userData.cutaway && this.procedural && obj.parent === this.procedural.root) this.facades.push(obj)
       if (obj.name) {
         const list = this.nodeIndex.get(obj.name) ?? []
         list.push(obj)
@@ -206,6 +229,7 @@ export class TourEngine {
           obj.receiveShadow = true
         }
         const mats: THREE.Material[] = Array.isArray(obj.material) ? obj.material : [obj.material]
+        if (mats.some(m => !m.transparent)) this.occluders.push(obj)
         mats.forEach((m) => {
           if (m instanceof THREE.MeshStandardMaterial && !this.envMats.some((e) => e.mat === m)) {
             this.envMats.push({ mat: m, base: m.envMapIntensity })
@@ -229,6 +253,11 @@ export class TourEngine {
     ground.position.set(this.center.x, this.bounds.min.y - 0.002, this.center.z)
     ground.receiveShadow = true
     this.scene.add(ground)
+    this.ground = ground
+    if (this.procedural && this.config.geometry?.exterior) {
+      this.horizon = createHorizon(this.center, this.radius)
+      this.scene.add(this.horizon.mesh)
+    }
 
     // ---------- lights ----------
     this.scene.add(this.hemi)
@@ -273,6 +302,7 @@ export class TourEngine {
       : ([...this.povById.values()].find((p) => p.isBird) ?? [...this.povById.values()][0]).id
     const startPov = this.povById.get(startId)!
     this.state = {
+      photoContext: { room: startPov.room, povId: startId },
       povId: startId,
       room: startPov.room,
       isBird: !!startPov.isBird,
@@ -295,6 +325,9 @@ export class TourEngine {
     this.resizeObserver = new ResizeObserver(() => this.resize())
     this.resizeObserver.observe(this.container)
 
+    this.procedural?.curtains.forEach(c => {
+      c.group.scale.x = this.state.toggles[c.toggleId] ? c.closedScale : c.openScale
+    })
     this.applyLighting(this.state.lighting)
     this.goToPov(startId, 10)
     this.applyVisibility()
@@ -305,6 +338,27 @@ export class TourEngine {
   // =====================================================================
   // Public API
   // =====================================================================
+
+  captureView(): ViewSnapshot {
+    return { pos: this.camera.position.toArray(), target: this.controls.target.toArray(), state: this.getState() }
+  }
+
+  restoreView({ pos, target, state }: ViewSnapshot) {
+    const match = this.povById.get(state.povId) ?? [...this.povById.values()].find(p =>
+      p.room === state.room && !!p.isBird === state.isBird)
+    if (!match || !!match.isBird !== state.isBird) return
+    this.goToPov(match.id)
+    this.camAnim = null
+    this.camera.position.fromArray(pos)
+    this.controls.target.fromArray(target)
+    this.camera.lookAt(this.controls.target)
+    if (!state.isBird) this.syncYawPitchFromCamera()
+    this.setLighting(state.lighting)
+    this.setHotspotsVisible(state.hotspotsOn)
+    for (const id of Object.keys(this.state.toggles)) {
+      if (Object.hasOwn(state.toggles, id)) this.setToggle(id, state.toggles[id])
+    }
+  }
 
   getState(): EngineState {
     return { ...this.state, toggles: { ...this.state.toggles } }
@@ -411,6 +465,8 @@ export class TourEngine {
       m.dispose()
     })
     textures.forEach((t) => t.dispose())
+    this.procedural?.mirrors.forEach(surface => surface.getRenderTarget().dispose())
+    this.procedural?.showerGlass.forEach(({ pane }) => pane.getRenderTarget().dispose())
     this.envTexture.dispose()
     this.pmrem.dispose()
     this.sun.shadow.map?.dispose()
@@ -431,7 +487,7 @@ export class TourEngine {
     this.state.room = pov.room
     this.state.isBird = isBird
     this.controls.enabled = isBird
-    this.camera.fov = isBird ? 44 : 66
+    this.camera.fov = this.fieldOfView()
     this.camera.updateProjectionMatrix()
     this.walkVel.set(0, 0, 0)
     if (isBird && document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.()
@@ -444,7 +500,8 @@ export class TourEngine {
       startTime: performance.now(),
       duration: durationMs,
     }
-    this.onState({ povId: pov.id, room: pov.room, isBird })
+    this.state.photoContext = { room: pov.room, povId: pov.id }
+    this.onState({ povId: pov.id, room: pov.room, isBird, photoContext: this.state.photoContext })
   }
 
   private firstWalkPov(): string | undefined {
@@ -505,6 +562,10 @@ export class TourEngine {
       objs.off.forEach((o) => and(o, !on))
     })
     const isBird = this.state?.isBird ?? true
+    if (this.horizon && this.ground) {
+      this.horizon.mesh.visible = !isBird
+      this.ground.visible = isBird
+    }
     this.ceilingObjs.forEach((o) => and(o, !isBird))
     visible.forEach((v, o) => { o.visible = v })
 
@@ -523,17 +584,18 @@ export class TourEngine {
     this.state.lighting = mode
     if (!this.config.backgroundColor || mode !== 'day') (this.scene.background as THREE.Color).setHex(p.background)
     else (this.scene.background as THREE.Color).set(this.config.backgroundColor)
+    this.horizon?.light(mode)
     this.groundMat.color.setHex(p.ground)
     const envFactor = (this.config.environmentIntensity ?? 1) * p.env
     this.envMats.forEach(({ mat, base }) => { mat.envMapIntensity = base * envFactor })
     this.hemi.color.setHex(p.hemiSky)
     this.hemi.groundColor.setHex(p.hemiGround)
-    this.hemi.intensity = p.hemi
+    this.hemi.intensity = p.hemi * (this.config.geometry?.edgeShading ? .82 : 1)
     this.sun.color.setHex(p.sunColor)
-    this.sun.intensity = p.sun
+    this.sun.intensity = p.sun * (this.config.geometry?.edgeShading && mode === 'day' ? .58 : 1)
     this.sun.position.copy(this.center).addScaledVector(p.sunDir, this.radius * 2 + 8)
     this.interiorLights.forEach((l) => { l.intensity = p.interior })
-    this.emissiveMats.forEach(({ mat, base }) => { mat.emissiveIntensity = base * p.emissive })
+    this.emissiveMats.forEach(({ mat, base }) => { mat.emissiveIntensity = base * (mat.transparent ? (mode === 'night' ? .03 : mode === 'dusk' ? .45 : 1) : p.emissive) })
     this.renderer.toneMappingExposure = p.exposure
   }
 
@@ -582,7 +644,7 @@ export class TourEngine {
       return true
     })
     const povId = hit?.object.userData?.povId
-    if (typeof povId === 'string') this.selectPov(povId)
+    if (hit && typeof povId === 'string' && !this.obstructed(hit.point)) this.selectPov(povId)
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -632,11 +694,18 @@ export class TourEngine {
     }
   }
 
+  private fieldOfView() {
+    // Preserve a minimum horizontal angle on portrait displays.
+    if (!this.state.isBird) return 66
+    return THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(22)) / Math.min(1, this.camera.aspect)))
+  }
+
   private resize() {
     const w = this.container.clientWidth
     const h = this.container.clientHeight
     if (w === 0 || h === 0) return
     this.camera.aspect = w / h
+    this.camera.fov = this.fieldOfView()
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(w, h)
   }
@@ -703,15 +772,68 @@ export class TourEngine {
       })
     }
 
+    if (this.facades.length) {
+      const dir = this.tmpVec.subVectors(this.camera.position, this.controls.target)
+      const threshold = Math.hypot(dir.x, dir.z) * 0.22
+      const sides: Record<string, number> = { south: dir.z, north: -dir.z, east: dir.x, west: -dir.x }
+      for (const wall of this.facades) wall.visible = !this.state.isBird || !(sides[wall.userData.cutaway] > threshold)
+    }
+    this.procedural?.showerGlass.forEach(({ faceCamera }) => faceCamera(this.camera.position))
+    if (this.procedural?.mirrors.length) {
+      let nearest = 2.1
+      let active
+      for (const surface of this.procedural.mirrors) {
+        surface.visible = false
+        if (this.state.isBird) continue
+        const delta = this.tmpVec.subVectors(this.camera.position, surface.position)
+        const distance = delta.length()
+        if (distance < nearest && (surface.rotation.y === Math.PI ? -delta.z : delta.x) > 0) {
+          active = surface
+          nearest = distance
+        }
+      }
+      if (active) active.visible = true
+    }
     this.renderer.render(this.scene, this.camera)
     this.updateHotspots()
+    this.updatePhotoContext(now)
     this.drawMinimap()
   }
 
+  private nextPhotoCheck = 0
+
+  private updatePhotoContext(now: number) {
+    if (this.camAnim || now < this.nextPhotoCheck || !this.config.roomPhotos?.length) return
+    this.nextPhotoCheck = now + 100
+    const previous = this.state.photoContext
+    const photoContext = cameraPhotoContext(this.config, {
+      room: this.state.room, povId: this.state.povId, isBird: this.state.isBird,
+      position: this.camera.position, direction: this.camera.getWorldDirection(this.tmpVec),
+    }, previous)
+    if (previous.room === photoContext.room && previous.povId === photoContext.povId) return
+    this.state.photoContext = photoContext
+    this.onState({ photoContext })
+  }
+
+  private obstructed(point: THREE.Vector3) {
+    const dir = this.sightDir.subVectors(point, this.camera.position)
+    this.sight.far = dir.length() - 0.025
+    this.sight.set(this.camera.position, dir.normalize())
+    return this.sight.intersectObjects(this.occluders, false).some(hit => {
+      for (let node: THREE.Object3D | null = hit.object; node; node = node.parent) {
+        if (!node.visible) return false
+      }
+      return true
+    })
+  }
+
   private updateHotspots() {
+    const refresh = this.lastTime >= this.nextVisibilityCheck
+    if (refresh) this.nextVisibilityCheck = this.lastTime + 100
     const w = this.container.clientWidth
     const h = this.container.clientHeight
     const hotspots = this.config.hotspots ?? []
+    const placed: { x: number; y: number; half: number }[] = []
     this.hotspotEls.forEach((el, i) => {
       if (!el) return
       const spot = hotspots[i]
@@ -720,13 +842,27 @@ export class TourEngine {
         return
       }
       const p = this.tmpVec.copy(this.hotspotVecs[i]).project(this.camera)
-      if (p.z > 1 || p.z < -1) {
+      if (Math.abs(p.z) > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || this.camAnim) {
         el.style.display = 'none'
         return
       }
+      if (refresh || this.blocked[i] === undefined) this.blocked[i] = this.obstructed(this.hotspotVecs[i])
+      if (this.blocked[i]) {
+        el.style.display = 'none'
+        return
+      }
+      const half = 20 + spot.label.length * 5.5
+      const x = (p.x * 0.5 + 0.5) * w
+      const y = (-p.y * 0.5 + 0.5) * h
+      if (x < half || x > w - half || y < 40 || y > h - 24 ||
+          placed.some(b => Math.abs(x - b.x) < half + b.half && Math.abs(y - b.y) < 36)) {
+        el.style.display = 'none'
+        return
+      }
+      placed.push({ x, y, half })
       el.style.display = 'flex'
-      el.style.left = `${(p.x * 0.5 + 0.5) * w}px`
-      el.style.top = `${(-p.y * 0.5 + 0.5) * h}px`
+      el.style.left = `${x}px`
+      el.style.top = `${y}px`
     })
   }
 
@@ -749,7 +885,7 @@ export class TourEngine {
     ctx.clearRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE)
     ;(mm.rooms ?? []).forEach((r, i) => {
       const [px, py] = toMM(r.x, r.z)
-      const active = r.room && r.room === this.state.room
+      const active = r.room && r.room === this.state.photoContext.room
       ctx.fillStyle = r.color ?? MINIMAP_COLORS[i % MINIMAP_COLORS.length]
       ctx.fillRect(px, py, r.w * scale, r.d * scale)
       ctx.strokeStyle = active ? '#d4a373' : 'rgba(255,255,255,0.22)'

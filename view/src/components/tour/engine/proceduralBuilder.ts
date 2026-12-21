@@ -1,3 +1,8 @@
+import { createShowerGlass } from './showerGlass'
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
+import { diningStone, roundedSlab, shadeShell } from './surfaces'
+import { finishes } from '../../../utils/tourFinishes'
+import { createContactMaterial } from './scenery'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import type { TourMaterialOverride, TourPrimitive, TourProceduralGeometry } from '../../../types/tour'
@@ -30,6 +35,8 @@ export interface ScreenControl {
 }
 
 export interface ProceduralSceneResult {
+  mirrors: Reflector[]
+  showerGlass: ReturnType<typeof createShowerGlass>[]
   root: THREE.Group
   ceilingGroup: THREE.Group | null
   clickableMeshes: THREE.Object3D[]
@@ -51,21 +58,24 @@ function makeWalnutTexture(): THREE.CanvasTexture {
   c.width = 512
   c.height = 512
   const ctx = c.getContext('2d')!
-  ctx.fillStyle = '#472f21'
-  ctx.fillRect(0, 0, 512, 512)
-  for (let x = 0; x < 512; x += 2) {
-    const v = Math.sin(x * 0.08) * 10 + Math.sin(x * 0.27) * 5 + (Math.random() - 0.5) * 9
-    const r = Math.max(30, Math.min(108, 70 + v))
-    const g = Math.max(20, Math.min(76, 46 + v * 0.68))
-    const b = Math.max(12, Math.min(54, 32 + v * 0.48))
-    ctx.fillStyle = `rgb(${r},${g},${b})`
-    ctx.fillRect(x, 0, 2, 512)
+  // Periodic grain and fine pores, stable across plan changes.
+  const pixels = ctx.createImageData(512, 512)
+  for (let y = 0; y < 512; y++) {
+    const t = y * Math.PI / 256
+    for (let x = 0; x < 512; x++) {
+      const u = x * Math.PI / 256
+      const grain = u + 0.045 * Math.sin(t + 3 * u) + 0.016 * Math.cos(2 * t - 7 * u)
+      const v = 8 * Math.sin(7 * grain) + 5 * Math.sin(19 * grain + Math.sin(t))
+        + 4 * Math.cos(65 * grain) + 3 * Math.sin(173 * grain + Math.cos(t * 4))
+        + 4 * Math.sin(x * 327.17 + y * 52.8)
+      const i = 4 * (y * 512 + x)
+      pixels.data[i] = 94 + v
+      pixels.data[i + 1] = 63 + v * 0.82
+      pixels.data[i + 2] = 45 + v * 0.6
+      pixels.data[i + 3] = 255
+    }
   }
-  ctx.globalAlpha = 0.09
-  for (let i = 0; i < 80; i++) {
-    ctx.fillStyle = i % 2 ? '#23150d' : '#7b553d'
-    ctx.fillRect(Math.random() * 512, 0, 1 + Math.random() * 2.5, 512)
-  }
+  ctx.putImageData(pixels, 0, 0)
   const tex = new THREE.CanvasTexture(c)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
   tex.colorSpace = THREE.SRGBColorSpace
@@ -94,7 +104,7 @@ function makeGreigeTileTexture(): THREE.CanvasTexture {
   ctx.strokeRect(1.25, 1.25, 509.5, 509.5)
   const tex = new THREE.CanvasTexture(c)
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(8, 8)
+
   tex.colorSpace = THREE.SRGBColorSpace
   return tex
 }
@@ -201,33 +211,45 @@ function createMaterials(overrides?: Record<string, TourMaterialOverride>) {
     map: cinemaTex, emissiveMap: cinemaTex, emissive: 0xffffff, emissiveIntensity: 0.88, roughness: 0.5,
   })
 
+  const finish = (key: keyof typeof finishes) => {
+    const { color, roughness } = finishes[key]
+    return new THREE.MeshStandardMaterial({ color, roughness })
+  }
   const mats: Record<string, THREE.Material> = {
-    wallCream: new THREE.MeshStandardMaterial({ color: 0xf1ece3, roughness: 0.86 }),
+
+    brass: new THREE.MeshStandardMaterial({ color: 0xccac7c, roughness: 0.34, metalness: .65 }),
+    amber: new THREE.MeshStandardMaterial({ color: 0x6a3322, roughness: .26 }),
+    terracotta: new THREE.MeshStandardMaterial({ color: 0xbb6743, roughness: .43 }),
+    joint: new THREE.MeshStandardMaterial({ color: 0x574b3d, roughness: .88 }),
+    displayGlass: new THREE.MeshStandardMaterial({ color: 0xbdb4aa, roughness: .12, transparent: true, opacity: .13, depthWrite: false }),
+    basin: new THREE.MeshStandardMaterial({ color: 0xd6cfc6, roughness: .28 }),
+    wallCream: finish('wallCream'),
     wallCut: new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.9 }),
     ceiling: new THREE.MeshStandardMaterial({ color: 0xf5f2ec, roughness: 0.92, side: THREE.DoubleSide }),
     floorTile: new THREE.MeshStandardMaterial({ map: greigeTileTex, roughness: 0.44, metalness: 0.04 }),
     microcement: new THREE.MeshStandardMaterial({ map: microcementTex, roughness: 0.6 }),
-    walnut: new THREE.MeshStandardMaterial({ map: walnutTex, roughness: 0.36, metalness: 0.05 }),
+    walnut: new THREE.MeshStandardMaterial({ map: walnutTex, bumpMap: walnutTex, bumpScale: 0.001, roughness: 0.49 }),
     oakCounter: new THREE.MeshStandardMaterial({ color: 0xc29e74, roughness: 0.45 }),
-    cabCream: new THREE.MeshStandardMaterial({ color: 0xf0ece4, roughness: 0.34 }),
+    cabCream: finish('cabCream'),
     lightGrayCab: new THREE.MeshStandardMaterial({ color: 0xb2b0ac, roughness: 0.38 }),
     charcoal: new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 0.34, metalness: 0.28 }),
-    sofaLeather: new THREE.MeshPhysicalMaterial({ color: 0x1f2024, roughness: 0.32, metalness: 0.06, clearcoat: 0.22, clearcoatRoughness: 0.32 }),
+    throw: new THREE.MeshStandardMaterial({ color: 0x35312f, roughness: 0.96 }),
+    sofaLeather: new THREE.MeshPhysicalMaterial({ color: 0x272422, roughness: 0.57, metalness: 0, clearcoat: 0.08, clearcoatRoughness: 0.32 }),
     sofaCream: new THREE.MeshStandardMaterial({ color: 0xe3dcd1, roughness: 0.88 }),
     ceramic: new THREE.MeshPhysicalMaterial({ color: 0xf8f8f6, roughness: 0.12, clearcoat: 0.5 }),
-    mirror: new THREE.MeshStandardMaterial({ color: 0xe2eaef, roughness: 0.04, metalness: 0.96 }),
+    mirror: new THREE.MeshStandardMaterial({ color: 0xded9cf, roughness: 0.11, metalness: 0.57 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0xdbeaf0, roughness: 0.06, transmission: 0.78, transparent: true, opacity: 0.38 }),
     smokedGlass: new THREE.MeshPhysicalMaterial({ color: 0x3b2e24, roughness: 0.1, transparent: true, opacity: 0.55 }),
     flutedGlass: new THREE.MeshPhysicalMaterial({ color: 0xe6edf0, roughness: 0.28, metalness: 0.05, transmission: 0.58, transparent: true, opacity: 0.62, thickness: 0.04 }),
     rug: new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.96 }),
-    bedSheet: new THREE.MeshStandardMaterial({ color: 0xf2ede4, roughness: 0.86 }),
+    bedSheet: finish('bedSheet'),
     bedDuvet: new THREE.MeshStandardMaterial({ color: 0xc2b39f, roughness: 0.9 }),
-    pillowSand: new THREE.MeshStandardMaterial({ color: 0xd2c3ae, roughness: 0.88 }),
+    pillowSand: finish('pillowSand'),
     fridgeSteel: new THREE.MeshStandardMaterial({ color: 0x3d3f44, roughness: 0.28, metalness: 0.72 }),
     hosSilver: new THREE.MeshStandardMaterial({ color: 0x9b9e99, roughness: 0.34, metalness: 0.65 }),
     blackGold: new THREE.MeshStandardMaterial({ color: 0x262018, roughness: 0.28, metalness: 0.78 }),
-    doorWhite: new THREE.MeshStandardMaterial({ color: 0xf4f2ee, roughness: 0.36 }),
-    curtain: new THREE.MeshStandardMaterial({ color: 0xf8f6f2, roughness: 0.88, transparent: true, opacity: 0.74, side: THREE.DoubleSide }),
+    doorWhite: finish('doorWhite'),
+    curtain: new THREE.MeshStandardMaterial({ color: 0xfffcf4, emissive: 0xfff5e6, emissiveIntensity: .38, roughness: 0.88, transparent: true, depthWrite: false, opacity: 0.83, side: THREE.DoubleSide }),
     curtainLinen: new THREE.MeshStandardMaterial({ color: 0xc9beae, roughness: 0.9, side: THREE.DoubleSide }),
     ledWarm,
     tvOff,
@@ -254,12 +276,13 @@ function createMaterials(overrides?: Record<string, TourMaterialOverride>) {
 // Builder
 // =====================================================================
 
-export function buildProceduralScene(geometry: TourProceduralGeometry): ProceduralSceneResult {
+export function buildProceduralScene(geometry: TourProceduralGeometry, furniture = new Map<string, THREE.Group>()): ProceduralSceneResult {
   const scale = (geometry.units ?? 'mm') === 'mm' ? 1 / 1000 : 1
   const toM = (v: number) => v * scale
   const ceilH = geometry.ceilingHeight ?? ((geometry.units ?? 'mm') === 'mm' ? 2700 : 2.7)
 
   const { mats, ledWarm, tvOff, screenOn } = createMaterials(geometry.materials)
+  if (!mats.stone && geometry.shared.some(p => p.type === 'box' && p.mat === 'stone')) mats.stone = diningStone()
   const getMat = (name?: string) => (name && mats[name]) || mats.wallCream
 
   const root = new THREE.Group()
@@ -270,6 +293,11 @@ export function buildProceduralScene(geometry: TourProceduralGeometry): Procedur
   const slidingPanels: SlidingPanelAnim[] = []
   const screens: ScreenControl[] = []
 
+  const mirrors: Reflector[] = []
+  const showerGlass: ProceduralSceneResult['showerGlass'] = []
+  const shell: THREE.Mesh[] = []
+  const solids: THREE.Box3[] = []
+  const strips: THREE.Box3[] = []
   const addBox = (
     parent: THREE.Object3D,
     x1: number, d1: number, x2: number, d2: number, z1: number, z2: number,
@@ -280,9 +308,32 @@ export function buildProceduralScene(geometry: TourProceduralGeometry): Procedur
     const sy = toM(Math.abs(z2 - z1))
     const sz = toM(Math.abs(d2 - d1))
     if (sx <= 0 || sy <= 0 || sz <= 0) return
-    const geo = opts.round
-      ? new RoundedBoxGeometry(sx, sy, sz, opts.roundSegs ?? 3, Math.min(toM(opts.round), sx * 0.45, sy * 0.45, sz * 0.45))
-      : new THREE.BoxGeometry(sx, sy, sz)
+    const detail = geometry.edgeShading && (parent === root || parent.userData.cutaway)
+    const shade = detail && Math.max(sx,sy,sz) > .48 && !opts.round && !mat.transparent && mat !== ledWarm
+    const steps = (s: number) => shade ? Math.min(48, Math.ceil(s / .115)) : 1
+    const geo = mat === mats.stone && opts.round
+      ? roundedSlab(sx, sy, sz, toM(opts.round))
+      : opts.round
+        ? new RoundedBoxGeometry(sx, sy, sz, opts.roundSegs ?? 3, Math.min(toM(opts.round), sx * 0.45, sy * 0.45, sz * 0.45))
+        : new THREE.BoxGeometry(sx, sy, sz, steps(sx), steps(sy), steps(sz))
+    // Continuous floor joints across adjacent slabs. Anchor veneer to each face.
+    if (mat === mats.floorTile || mat === mats.walnut) {
+      const { position, normal, uv } = geo.attributes
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+        if (mat === mats.floorTile) {
+          const top = Math.abs(normal.getY(i)) > 0.5
+          const worldX = x + toM((x1 + x2) / 2)
+          const worldZ = z + toM((d1 + d2) / 2)
+          const worldY = y + toM((z1 + z2) / 2)
+          uv.setXY(i, (Math.abs(normal.getX(i)) > 0.5 ? worldZ : worldX) / 0.8, (top ? worldZ : worldY) / 0.8)
+        } else {
+          const top = Math.abs(normal.getY(i)) > 0.5
+          const horizontal = Math.abs(normal.getX(i)) > 0.5 ? z : x
+          uv.setXY(i, (top ? (sx > sz ? z : x) : horizontal) / 0.85, (top ? (sx > sz ? x : z) : y) / 2.4)
+        }
+      }
+    }
     const material = opts.cutTop ? [mat, mat, mats.wallCut, mat, mat, mat] : mat
     const mesh = new THREE.Mesh(geo, material)
     mesh.position.set(toM((x1 + x2) / 2), toM((z1 + z2) / 2), toM((d1 + d2) / 2))
@@ -294,11 +345,39 @@ export function buildProceduralScene(geometry: TourProceduralGeometry): Procedur
     if (opts.name) mesh.name = opts.name
     if (opts.povId) { mesh.userData.povId = opts.povId; clickableMeshes.push(mesh) }
     parent.add(mesh)
+    if (mat === mats.mirror && geometry.liveMirrors) {
+      const alongX = sx < sz
+      const mirror = new Reflector(new THREE.PlaneGeometry(alongX ? sz : sx, sy), {
+        color: 0x99938e, textureWidth: 768, textureHeight: 768, clipBias: .002, multisample: 0,
+      })
+      // Reflection cameras stay on layer 0 to prevent nested reflections.
+      mirror.layers.set(1)
+      mirror.rotation.y = alongX ? Math.PI / 2 : Math.PI
+      mirror.position.copy(mesh.position)
+      if (alongX) mirror.position.x += sx/2 + .001
+      else mirror.position.z -= sz/2 + .001
+      parent.add(mirror)
+      mirrors.push(mirror)
+    }
+    if (shade) shell.push(mesh)
+    if (detail && (mat === ledWarm || (!mat.transparent && Math.max(sx, sy, sz) > .42 && Math.min(sx,sy,sz) > .024))) {
+      const bounds = new THREE.Box3().setFromObject(mesh)
+      if (mat === ledWarm) strips.push(bounds)
+      else solids.push(bounds)
+    }
   }
 
   const addPrimitive = (parent: THREE.Object3D, p: TourPrimitive) => {
     if (p.type === 'box') {
       const [x1, d1, x2, d2, z1, z2] = p.bounds
+      if (p.mat === 'showerGlass') {
+        const dx = Math.abs(x2 - x1), dd = Math.abs(d2 - d1)
+        const center = new THREE.Vector3(x1 + x2, z1 + z2, d1 + d2).multiplyScalar(scale / 2)
+        const panel = createShowerGlass(toM(Math.max(dx, dd)), toM(Math.abs(z2 - z1)), center, dx < dd ? 'x' : 'z')
+        parent.add(panel.pane)
+        showerGlass.push(panel)
+        return
+      }
       addBox(parent, x1, d1, x2, d2, z1, z2, getMat(p.mat), p)
       return
     }
@@ -369,11 +448,14 @@ export function buildProceduralScene(geometry: TourProceduralGeometry): Procedur
       const width = toM(p.x2 - p.x1)
       const height = toM(p.z2 - p.z1)
       const waves = p.waves ?? 5
-      const geo = new THREE.PlaneGeometry(width, height, waves * 8, 4)
+      const geo = new THREE.PlaneGeometry(width, height, waves * 12, 14)
       const pos = geo.attributes.position
       for (let i = 0; i < pos.count; i++) {
         const tx = (pos.getX(i) + width / 2) / width
-        pos.setZ(i, 0.025 * Math.sin(tx * waves * Math.PI * 2))
+        const ty = pos.getY(i)/height
+        const phase = tx * waves * Math.PI * 2 + .34 * Math.sin(tx * 31 + ty * 3)
+        pos.setZ(i, (.024 - ty*.009) * Math.sin(phase) + .004 * Math.sin(2*phase))
+        pos.setY(i, pos.getY(i) + .009 * Math.cos(phase) * (.5-ty))
       }
       geo.computeVertexNormals()
       const mesh = new THREE.Mesh(geo, getMat(p.mat ?? 'curtain'))
@@ -433,7 +515,53 @@ export function buildProceduralScene(geometry: TourProceduralGeometry): Procedur
     }
   }
 
-  geometry.shared.forEach((p) => addPrimitive(root, p))
+  // Instances share geometry and materials. Rebind finishes so the editor
+  // controls imported textiles and the procedural joinery together.
+  const fabrics = new Map<string, THREE.Material>()
+  for (const item of geometry.furnishings ?? []) {
+    const instance = furniture.get(item.model)?.clone()
+    if (!instance) continue
+    instance.position.set(...item.position).multiplyScalar(scale)
+    instance.rotation.y = THREE.MathUtils.degToRad(item.yaw ?? 0)
+    instance.traverse(obj => {
+      if (!(obj instanceof THREE.Mesh)) return
+      const id = obj.material.name
+      let material = fabrics.get(id)
+      if (!material) {
+        material = getMat(id).clone()
+        material.vertexColors = true
+        material.side = THREE.DoubleSide
+        fabrics.set(id, material)
+      }
+      obj.material = material
+      obj.castShadow = obj.receiveShadow = true
+      if (item.povId) {
+        obj.userData.povId = item.povId
+        clickableMeshes.push(obj)
+      }
+    })
+    root.add(instance)
+  }
+
+  if (Array.isArray(geometry.contacts) && geometry.contacts.length) {
+    const material = createContactMaterial()
+    for (const contact of geometry.contacts) {
+      if (!Array.isArray(contact) || contact.length !== 5 || !contact.every(Number.isFinite)) continue
+      const [x, d, h, w, l] = contact.map(toM)
+      const shadow = new THREE.Mesh(new THREE.PlaneGeometry(w, l), material)
+      shadow.rotation.x = -Math.PI / 2
+      shadow.position.set(x, h, d)
+      root.add(shadow)
+    }
+  }
+
+  geometry.shared.forEach((p) => {
+    if (!p.cutaway) return addPrimitive(root, p)
+    const side = new THREE.Group()
+    side.userData.cutaway = p.cutaway
+    root.add(side)
+    addPrimitive(side, p)
+  })
 
   // Backwards compatibility for legacy saved tours that still store plan geometry under geometry.groups
   const legacyGroups = (geometry as { groups?: Record<string, TourPrimitive[]> }).groups
@@ -450,8 +578,11 @@ export function buildProceduralScene(geometry: TourProceduralGeometry): Procedur
     root.add(ceilingGroup)
   }
 
+  if (shell.length) shadeShell(root, shell, solids, strips)
   return {
     root,
+    mirrors,
+    showerGlass,
     ceilingGroup,
     clickableMeshes,
     doors,

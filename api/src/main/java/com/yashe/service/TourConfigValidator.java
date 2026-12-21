@@ -22,6 +22,8 @@ public class TourConfigValidator {
     private static final Set<String> PRIMITIVE_TYPES = Set.of(
         "box", "cyl", "window", "door", "curtain", "slidingPanel", "screen"
     );
+    public static final Set<String> BUILTIN_FURNISHING_MODELS = Set.of("sofa", "chair", "single", "double");
+    private static final java.util.regex.Pattern ASSET_KEY = java.util.regex.Pattern.compile("^[A-Za-z0-9._-]{1,120}$");
 
     /** 结构校验；返回错误列表（为空表示通过）。 */
     public List<String> validateStructure(JsonNode root) {
@@ -198,6 +200,26 @@ public class TourConfigValidator {
             e.add("lighting.default 只能是 day / dusk / night");
         }
 
+        // comparisonTourId / comparisonTourIds
+        JsonNode cmpId = root.path("comparisonTourId");
+        if (!cmpId.isMissingNode() && !cmpId.isNull()
+            && (!cmpId.isIntegralNumber() || cmpId.asLong() <= 0)) {
+            e.add("comparisonTourId 必须是正整数");
+        }
+        JsonNode cmpIds = root.path("comparisonTourIds");
+        if (!cmpIds.isMissingNode() && !cmpIds.isNull()) {
+            if (!cmpIds.isArray()) {
+                e.add("comparisonTourIds 必须是正整数数组");
+            } else {
+                for (int i = 0; i < cmpIds.size(); i++) {
+                    JsonNode item = cmpIds.get(i);
+                    if (!item.isIntegralNumber() || item.asLong() <= 0) {
+                        e.add("comparisonTourIds[" + i + "] 必须是正整数");
+                    }
+                }
+            }
+        }
+
         // geometry (procedural / hybrid)
         JsonNode geom = root.path("geometry");
         if (!geom.isMissingNode() && !geom.isNull()) {
@@ -219,6 +241,25 @@ public class TourConfigValidator {
         }
         validatePrimitives(e, geom.path("shared"), "geometry.shared", false);
         validatePrimitives(e, geom.path("ceiling"), "geometry.ceiling", true);
+        JsonNode furnishings = geom.path("furnishings");
+        if (!furnishings.isMissingNode() && !furnishings.isNull()) {
+            if (!furnishings.isArray()) {
+                e.add("geometry.furnishings 必须是数组");
+            } else {
+                for (int i = 0; i < furnishings.size(); i++) {
+                    JsonNode f = furnishings.get(i);
+                    String path = "geometry.furnishings[" + i + "]";
+                    String model = text(f, "model");
+                    boolean isBuiltin = model != null && BUILTIN_FURNISHING_MODELS.contains(model);
+                    boolean isCustomGlb = model != null && model.toLowerCase(java.util.Locale.ROOT).endsWith(".glb")
+                        && ASSET_KEY.matcher(model).matches();
+                    if (!isBuiltin && !isCustomGlb) {
+                        e.add(path + ".model 无效：" + model);
+                    }
+                    requireVec3(e, f.path("position"), path + ".position");
+                }
+            }
+        }
     }
 
     private static void validatePrimitives(Errors e, JsonNode arr, String path, boolean optional) {
@@ -257,6 +298,20 @@ public class TourConfigValidator {
             for (JsonNode item : iterable(s.path("items"))) {
                 String key = text(item, "assetKey");
                 if (key != null) keys.add(key);
+            }
+        }
+        return keys;
+    }
+
+    /** 配置中引用的自定义家具 .glb 素材 key。 */
+    public Set<String> collectModelAssetKeys(JsonNode root) {
+        Set<String> keys = new LinkedHashSet<>();
+        if (root == null) return keys;
+        for (JsonNode f : iterable(root.path("geometry").path("furnishings"))) {
+            String model = text(f, "model");
+            if (model != null && !BUILTIN_FURNISHING_MODELS.contains(model)
+                && model.toLowerCase(java.util.Locale.ROOT).endsWith(".glb")) {
+                keys.add(model);
             }
         }
         return keys;

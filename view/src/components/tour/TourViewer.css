@@ -1,6 +1,6 @@
 /* 3D 互动方案查看器 — 参照 Unit 13 深色玻璃 + 暖金视觉。所有类名以 tv- 前缀隔离。 */
 .tv-root {
-  --tv-panel: rgba(20, 20, 22, 0.82);
+  --tv-panel: rgba(36, 32, 28, 0.86);
   --tv-panel-hover: rgba(38, 36, 34, 0.94);
   --tv-border: rgba(255, 255, 255, 0.13);
   --tv-accent: #d4a373;
@@ -29,7 +29,7 @@
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid var(--tv-border);
   border-radius: var(--tv-radius);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+  box-shadow: 0 6px 22px rgba(36, 24, 14, 0.17);
 }
 .tv-accent { color: var(--tv-accent); }
 
@@ -40,8 +40,6 @@
 .tv-overlay__card small { color: var(--tv-sub); font-size: 12px; }
 .tv-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.15); border-top-color: var(--tv-accent); animation: tv-spin 0.9s linear infinite; }
 @keyframes tv-spin { to { transform: rotate(360deg); } }
-.tv-progress { width: 100%; height: 6px; border-radius: 6px; background: rgba(255,255,255,0.1); overflow: hidden; }
-.tv-progress > div { height: 100%; background: linear-gradient(90deg, #b5835a, var(--tv-accent)); transition: width 0.25s; }
 .tv-primary { background: var(--tv-accent); color: #1a1410; border: none; border-radius: 9px; padding: 9px 18px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .tv-primary:hover { filter: brightness(1.08); }
 
@@ -63,10 +61,14 @@
 .tv-time:hover { color: var(--tv-text); background: rgba(255,255,255,0.06); }
 .tv-time.is-active { background: var(--tv-accent-soft); color: #f6dfc7; border-color: rgba(212,163,115,0.45); }
 
-.tv-actions { display: flex; gap: 7px; }
+.tv-actions { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+.tv-plans { padding: 3px; display: flex; gap: 3px; align-items: center; }
+.tv-plan-btn { background: transparent; border: 1px solid transparent; color: var(--tv-sub); padding: 5px 10px; border-radius: 9px; font-size: 12px; cursor: pointer; white-space: nowrap; transition: all 0.2s; }
+.tv-plan-btn:hover { color: var(--tv-text); background: rgba(255,255,255,0.06); }
+.tv-plan-btn.is-active { background: var(--tv-accent-soft); color: #f6dfc7; border-color: rgba(212,163,115,0.45); font-weight: 600; }
 .tv-icon-btn { padding: 8px 12px; font-size: 12px; color: var(--tv-text); cursor: pointer; white-space: nowrap; transition: all 0.2s; }
 .tv-icon-btn:hover { background: var(--tv-panel-hover); border-color: rgba(212,163,115,0.4); }
-.tv-icon-btn.is-active { background: var(--tv-accent-soft); border-color: var(--tv-accent); color: #f8e3cc; }
+.tv-icon-btn.is-active { background: #594637; border-color: var(--tv-accent); color: #f8e3cc; }
 
 /* ---------- left panel ---------- */
 .tv-left { position: absolute; top: 84px; left: 14px; width: 232px; max-height: calc(100% - 104px); overflow-y: auto; padding: 12px; z-index: 20; display: flex; flex-direction: column; gap: 12px; }
@@ -130,4 +132,37 @@
 
 @media (max-width: 1100px) {
   .tv-walk-hint { display: none; }
+}
+
+.tv-root .tv-left[hidden], .tv-clean > :not(.tv-canvas-host, .tv-restore, .tv-overlay) { display: none; }
+.tv-restore { position: absolute; top: 16px; right: 16px; opacity: .65; }
+.tv-restore:hover { opacity: 1; }
+.tv-icon-btn, .tv-time { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tv-root button:focus-visible { outline: 2px solid #efbd86; outline-offset: 2px; }
+@media (max-width: 1150px) {
+  .tv-brand { max-width: 32vw; }
+  .tv-left, .tv-drawer { top: 118px; max-height: calc(100% - 140px); }
+}
+@media (max-width: 760px) {
+  .tv-topbar { top: 8px; left: 8px; right: 8px; gap: 6px; }
+  .tv-brand { max-width: 48%; padding: 4px; gap: 5px; }
+  .tv-brand__badge, .tv-brand__sub, .tv-actions svg:not(:only-child), .tv-mini > div, .tv-mini:not(:has(.tv-photo)), .tv-photo__caption { display: none; }
+  .tv-mini { bottom: 78px; right: 8px; width: 112px; padding: 4px; }
+  .tv-photo img, .tv-photo__missing { height: 68px; }
+  .tv-brand__title-text { max-width: 27vw; }
+  .tv-actions { width: 100%; overflow-x: auto; gap: 4px; }
+  .tv-actions .tv-icon-btn, .tv-time { padding: 7px; font-size: 11px; gap: 3px; }
+  .tv-left, .tv-drawer { left: 8px; top: 116px; max-height: calc(100% - 170px); max-width: calc(100% - 16px); }
+  .tv-walkpad { bottom: 10px; }
+  .tv-root .tv-switch { min-height: 19px; }
+  .tv-root .tv-hotspot { min-height: 30px; padding: 4px 7px; }
+  .tv-topbar .tv-time { min-height: 36px; padding: 5px; }
+  .tv-topbar .tv-back { min-height: 36px; }
+  .tv-actions .tv-icon-btn { min-height: 38px; }
+  .tv-brand__title-text { font-size: 11px; }
+  .tv-actions::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 365px) {
+  .tv-times svg { display: none; }
+  .tv-brand__title-text { max-width: 22vw; }
 }

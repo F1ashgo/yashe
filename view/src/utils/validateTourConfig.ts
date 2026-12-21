@@ -5,6 +5,8 @@ const MAX_LABEL = 200
 const LIGHTING = new Set(['day', 'dusk', 'night'])
 const UNITS = new Set(['mm', 'm'])
 const PRIMITIVE_TYPES = new Set(['box', 'cyl', 'window', 'door', 'curtain', 'slidingPanel', 'screen'])
+export const BUILTIN_FURNISHING_MODELS = new Set(['sofa', 'chair', 'single', 'double'])
+const ASSET_KEY_RE = /^[A-Za-z0-9._-]{1,120}$/
 
 type Json = unknown
 type Obj = Record<string, Json>
@@ -20,6 +22,8 @@ const text = (o: Json, f: string): string | null => {
 export interface TourValidationOptions {
   /** 提供时校验配置引用的图片 key 是否存在（发布前检查） */
   imageAssetKeys?: Set<string>
+  /** 提供时校验配置引用的自定义家具 .glb key 是否存在（发布前检查） */
+  modelAssetKeys?: Set<string>
 }
 
 export function validateTourConfig(root: Json, options: TourValidationOptions = {}): string[] {
@@ -105,6 +109,9 @@ export function validateTourConfig(root: Json, options: TourValidationOptions = 
     label(p, 'label', `${path}.label`)
     const room = text(p, 'room')
     if (room !== null && !roomKeys.has(room)) add(`${path}.room 不存在：${room}`)
+    if (isObj(p) && p.subject !== undefined && (!Array.isArray(p.subject) || p.subject.length !== 2 || !p.subject.every(isNum))) {
+      add(`${path}.subject 必须为平面坐标 [x, z]`)
+    }
     const povId = text(p, 'povId')
     if (povId !== null && !povIds.has(povId)) add(`${path}.povId 不存在：${povId}`)
   })
@@ -167,12 +174,29 @@ export function validateTourConfig(root: Json, options: TourValidationOptions = 
     add('lighting.default 只能是 day / dusk / night')
   }
 
+  if (root.comparisonTourId !== undefined && (!isNum(root.comparisonTourId) || !Number.isSafeInteger(root.comparisonTourId) || root.comparisonTourId <= 0)) {
+    add('对比方案 ID 必须是正整数')
+  }
+  if (root.comparisonTourIds !== undefined && root.comparisonTourIds !== null) {
+    if (!Array.isArray(root.comparisonTourIds)) {
+      add('comparisonTourIds 必须是正整数数组')
+    } else {
+      root.comparisonTourIds.forEach((id, i) => {
+        if (!isNum(id) || !Number.isSafeInteger(id) || id <= 0) {
+          add(`comparisonTourIds[${i}] 必须是正整数`)
+        }
+      })
+    }
+  }
+  const referencedModels: string[] = []
   if (root.geometry !== undefined && root.geometry !== null) {
     const g = root.geometry
     const checkPrims = (arr: Json, path: string, optional: boolean) => {
       if (arr === undefined || arr === null) { if (!optional) add(`${path} 必须是数组`); return }
       if (!Array.isArray(arr)) { add(`${path} 必须是数组`); return }
       arr.forEach((item, i) => {
+        const pov = text(item, 'povId')
+        if (pov && !povIds.has(pov)) add(`${path}[${i}].povId 不存在：${pov}`)
         const type = text(item, 'type')
         if (type === null || !PRIMITIVE_TYPES.has(type)) add(`${path}[${i}].type 无效`)
       })
@@ -185,6 +209,17 @@ export function validateTourConfig(root: Json, options: TourValidationOptions = 
       if (g.ceilingHeight !== undefined && g.ceilingHeight !== null && (!isNum(g.ceilingHeight) || g.ceilingHeight <= 0)) {
         add('geometry.ceilingHeight 必须是正数')
       }
+      optArray(g, 'furnishings', (item, path) => {
+        const model = text(item, 'model')
+        const isBuiltin = model !== null && BUILTIN_FURNISHING_MODELS.has(model)
+        const isCustomGlb = model !== null && model.toLowerCase().endsWith('.glb') && ASSET_KEY_RE.test(model)
+        if (!isBuiltin && !isCustomGlb) add(`${path}.model 不存在`)
+        else if (isCustomGlb && model) referencedModels.push(model)
+        if (!isObj(item)) return
+        vec3(item.position, `${path}.position`)
+        if (item.yaw !== undefined && !isNum(item.yaw)) add(`${path}.yaw 必须为数字`)
+        if (item.povId !== undefined && !povIds.has(String(item.povId))) add(`${path}.povId 不存在`)
+      })
       checkPrims(g.shared, 'geometry.shared', false)
       checkPrims(g.ceiling, 'geometry.ceiling', true)
     }
@@ -195,6 +230,11 @@ export function validateTourConfig(root: Json, options: TourValidationOptions = 
       if (!options.imageAssetKeys.has(key)) add(`配置引用的图片不存在：${key}`)
     }
   }
+  if (options.modelAssetKeys) {
+    for (const key of new Set(referencedModels)) {
+      if (!options.modelAssetKeys.has(key)) add(`配置引用的家具模型不存在：${key}`)
+    }
+  }
   return errors
 }
 
@@ -203,6 +243,17 @@ export function collectImageAssetKeys(config: { roomPhotos?: { assetKey: string 
   const keys = new Set<string>()
   config.roomPhotos?.forEach((p) => p.assetKey && keys.add(p.assetKey))
   config.gallerySections?.forEach((s) => s.items?.forEach((i) => i.assetKey && keys.add(i.assetKey)))
+  return [...keys]
+}
+
+/** 配置中引用的自定义家具 .glb key。 */
+export function collectModelAssetKeys(config: { geometry?: { furnishings?: { model?: string }[] } }): string[] {
+  const keys = new Set<string>()
+  config.geometry?.furnishings?.forEach((f) => {
+    if (f.model && !BUILTIN_FURNISHING_MODELS.has(f.model) && f.model.toLowerCase().endsWith('.glb')) {
+      keys.add(f.model)
+    }
+  })
   return [...keys]
 }
 

@@ -386,7 +386,9 @@ public class InteractiveTourService {
     private TourSummaryView toSummary(InteractiveTour t) {
         return new TourSummaryView(
             t.getId(), t.getUserId(), t.getUserName(), t.getUserEmail(), t.getTitle(), t.getSubtitle(),
-            t.getBadge(), t.getCoverAssetKey(), t.getSceneType(), t.getStatus(), t.getUpdatedAt()
+            t.getBadge(), t.getCoverAssetKey(), t.getSceneType(), t.getStatus(), t.getUpdatedAt(),
+            t.getOpenAnnotationCount() == null ? 0 : t.getOpenAnnotationCount(),
+            t.getRepliedAnnotationCount() == null ? 0 : t.getRepliedAnnotationCount()
         );
     }
 

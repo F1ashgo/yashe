@@ -1,8 +1,10 @@
-import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images } from 'lucide-react'
+import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { LightingMode, SceneType, TourDetail } from '../../types/tour'
+import { API_BASE_URL } from '../../config/api'
+import type { LightingMode, SceneType, TourAnnotation, TourDetail, Vec3 } from '../../types/tour'
 import { createTourAssetLoader, TourAuthExpiredError, type TourAssetLoader } from '../../utils/tourAssets'
 import { collectImageAssetKeys } from '../../utils/validateTourConfig'
+import { AnnotationDraftModal, AnnotationDrawer } from './AnnotationOverlay'
 import { isWebGLAvailable, TourEngine, type EngineState, type ViewSnapshot } from './engine/TourEngine'
 import { resolveRoomPhoto } from './photoResolver'
 import './TourViewer.css'
@@ -28,6 +30,8 @@ export interface TourViewerProps {
   planOptions?: PlanSwitchOption[]
   onSelectPlan?: (id: number, view: ViewSnapshot) => void
   onCapture?: (view: ViewSnapshot) => void
+  /** 打开查看器后自动定位到指定批注（供后台「在 3D 中定位」使用） */
+  initialAnnotationId?: number | null
 }
 
 type Phase =
@@ -44,13 +48,14 @@ const LIGHTING: { mode: LightingMode; label: string }[] = [
   { mode: 'night', label: '夜景' },
 ]
 
-function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture }: TourViewerProps) {
+function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture, initialAnnotationId }: TourViewerProps) {
   const [clean, setClean] = useState(false)
   const [panel, setPanel] = useState(() => window.innerWidth > 760)
   const config = tour.sceneConfig
   const canvasHost = useRef<HTMLDivElement>(null)
   const minimapRef = useRef<HTMLCanvasElement>(null)
   const hotspotRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const annPinRefs = useRef<(HTMLButtonElement | null)[]>([])
   const engineRef = useRef<TourEngine | null>(null)
   const loaderRef = useRef<TourAssetLoader | null>(null)
 
@@ -60,8 +65,17 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [lightbox, setLightbox] = useState<string | null>(null)
   const [missingNodes, setMissingNodes] = useState<string[]>([])
+  const [annotations, setAnnotations] = useState<TourAnnotation[]>([])
+  const [annMode, setAnnMode] = useState(false)
+  const [annDrawerOpen, setAnnDrawerOpen] = useState(false)
+  const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null)
+  const [showResolvedPins, setShowResolvedPins] = useState(true)
+  const [annDraft, setAnnDraft] = useState<{ pos: Vec3; view: ViewSnapshot } | null>(null)
+  const initialAnnHandled = useRef(false)
   const lightboxOpenRef = useRef(false)
   lightboxOpenRef.current = lightbox !== null
+  const annEscRef = useRef({ mode: false, draft: false })
+  annEscRef.current = { mode: annMode, draft: annDraft !== null }
 
   // ---------- load assets + create engine ----------
   useEffect(() => {
@@ -160,6 +174,68 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     return () => engine.setMinimapCanvas(null)
   }, [phase.kind])
 
+  // 加载当前方案的 3D 批注
+  useEffect(() => {
+    initialAnnHandled.current = false
+    const controller = new AbortController()
+    fetch(`${API_BASE_URL}/tours/${tour.id}/annotations`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return
+        const json = await res.json()
+        if (!controller.signal.aborted && Array.isArray(json.data?.list)) {
+          setAnnotations(json.data.list as TourAnnotation[])
+        }
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [tour.id, token])
+
+  // 同步批注模式到引擎
+  useEffect(() => {
+    const engine = engineRef.current
+    if (phase.kind !== 'ready' || !engine) return
+    engine.setAnnotationMode(annMode && !annDraft, (hit) => {
+      setAnnDraft(hit)
+    })
+    return () => engine.setAnnotationMode(false)
+  }, [phase.kind, annMode, annDraft])
+
+  const visiblePins = useMemo(
+    () => annotations.filter((a) => showResolvedPins || a.status !== 'resolved' || a.id === selectedAnnId),
+    [annotations, showResolvedPins, selectedAnnId],
+  )
+
+  // 同步 3D 批注 Pin 到引擎投影
+  useEffect(() => {
+    const engine = engineRef.current
+    if (phase.kind !== 'ready' || !engine) return
+    engine.setAnnotationPins(visiblePins, annPinRefs.current, !clean)
+  }, [phase.kind, visiblePins, clean])
+
+  const focusAnnotation = useCallback((ann: TourAnnotation) => {
+    setSelectedAnnId(ann.id)
+    setGalleryOpen(false)
+    setAnnDrawerOpen(true)
+    engineRef.current?.flyToAnnotation(ann.cameraPos, ann.cameraTarget, {
+      isBird: ann.isBird,
+      lighting: ann.lighting,
+      room: ann.roomKey,
+      povId: ann.povId,
+    })
+  }, [])
+
+  // 后台「在 3D 中定位」自动飞到指定批注
+  useEffect(() => {
+    if (!initialAnnotationId || initialAnnHandled.current || phase.kind !== 'ready') return
+    const target = annotations.find((a) => a.id === initialAnnotationId)
+    if (!target) return
+    initialAnnHandled.current = true
+    focusAnnotation(target)
+  }, [initialAnnotationId, phase.kind, annotations, focusAnnotation])
+
   // 锁定页面滚动 + Esc 关闭浮层
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -167,7 +243,9 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (lightboxOpenRef.current) setLightbox(null)
-      else { setGalleryOpen(false); setClean(false) }
+      else if (annEscRef.current.draft) setAnnDraft(null)
+      else if (annEscRef.current.mode) setAnnMode(false)
+      else { setGalleryOpen(false); setAnnDrawerOpen(false); setClean(false) }
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -239,6 +317,32 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               </button>
             ))}
           </div>
+
+          {/* 3D 空间批注 Pin */}
+          <div className="tv-hotspots">
+            {visiblePins.map((ann, i) => {
+              const num = annotations.findIndex((x) => x.id === ann.id) + 1
+              return (
+                <button
+                  key={ann.id}
+                  ref={(el) => { annPinRefs.current[i] = el }}
+                  type="button"
+                  className={`tv-ann-pin is-${ann.status}${selectedAnnId === ann.id ? ' is-selected' : ''}`}
+                  title={ann.content}
+                  onClick={(e) => { e.stopPropagation(); focusAnnotation(ann) }}
+                >
+                  {num}
+                </button>
+              )
+            })}
+          </div>
+
+          {annMode && !annDraft && (
+            <div className="tv-ann-banner tv-glass">
+              <MapPin size={14} /> 点击 3D 模型任意位置添加批注（按 Esc 退出）
+              <button type="button" onClick={() => setAnnMode(false)}>退出</button>
+            </div>
+          )}
           {ui.pointerLocked && <div className="tv-crosshair" />}
 
           {/* 顶栏 */}
@@ -281,7 +385,23 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               ) : (
                 onCompare && <button type="button" className="tv-glass tv-icon-btn" onClick={() => onCompare(engine.captureView())}>{compareLabel}</button>
               )}
-              <button type="button" className="tv-glass tv-icon-btn" title="隐藏界面" aria-label="隐藏界面" onClick={() => { setGalleryOpen(false); setClean(true) }}><EyeOff size={16} /></button>
+              <button type="button" className="tv-glass tv-icon-btn" title="隐藏界面" aria-label="隐藏界面" onClick={() => { setGalleryOpen(false); setAnnDrawerOpen(false); setAnnMode(false); setClean(true) }}><EyeOff size={16} /></button>
+              {!adminPreview && (
+                <button
+                  type="button"
+                  className={`tv-glass tv-icon-btn${annMode ? ' is-active' : ''}`}
+                  onClick={() => { setAnnMode((v) => !v); setGalleryOpen(false) }}
+                >
+                  <MessageSquarePlus size={15} /> {annMode ? '退出批注' : '批注模式'}
+                </button>
+              )}
+              <button
+                type="button"
+                className={`tv-glass tv-icon-btn${annDrawerOpen ? ' is-active' : ''}`}
+                onClick={() => { setGalleryOpen(false); if (window.innerWidth <= 760) setPanel(false); setAnnDrawerOpen((v) => !v) }}
+              >
+                <MapPin size={15} /> 批注{annotations.length > 0 ? ` (${annotations.length})` : ''}
+              </button>
               <button type="button" className={`tv-glass tv-icon-btn${!ui.isBird ? ' is-active' : ''}`} onClick={() => engine.enterWalk()}>
                 <Footprints size={15} /> {ui.isBird ? '漫游' : '锁定视角'}
               </button>
@@ -289,7 +409,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 {ui.touring ? <Square size={14} /> : <Play size={14} />} {ui.touring ? '停止' : '导览'}
               </button>
               {gallery.length > 0 && (
-                <button type="button" className={`tv-glass tv-icon-btn${galleryOpen ? ' is-active' : ''}`} onClick={() => { if (window.innerWidth <= 760) setPanel(false); setGalleryOpen((v) => !v) }}>
+                <button type="button" className={`tv-glass tv-icon-btn${galleryOpen ? ' is-active' : ''}`} onClick={() => { if (window.innerWidth <= 760) setPanel(false); setAnnDrawerOpen(false); setGalleryOpen((v) => !v) }}>
                   <Images size={15} /> 参考图
                 </button>
               )}
@@ -384,6 +504,44 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 </div>
               )}
             </div>
+          )}
+
+          {/* 批注抽屉 */}
+          {annDrawerOpen && (
+            <AnnotationDrawer
+              tourId={tour.id}
+              token={token}
+              annotations={annotations}
+              selectedId={selectedAnnId}
+              showResolved={showResolvedPins}
+              adminPreview={adminPreview}
+              onToggleShowResolved={setShowResolvedPins}
+              onSelect={focusAnnotation}
+              onUpdated={(updated) => setAnnotations((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))}
+              onDeleted={(id) => {
+                setAnnotations((prev) => prev.filter((a) => a.id !== id))
+                if (selectedAnnId === id) setSelectedAnnId(null)
+              }}
+              onZoomPhoto={(url) => setLightbox(url)}
+              onClose={() => setAnnDrawerOpen(false)}
+            />
+          )}
+
+          {/* 新建批注弹窗 */}
+          {annDraft && (
+            <AnnotationDraftModal
+              tourId={tour.id}
+              token={token}
+              draft={annDraft}
+              onCancel={() => setAnnDraft(null)}
+              onCreated={(created) => {
+                setAnnotations((prev) => [...prev, created])
+                setAnnDraft(null)
+                setAnnMode(false)
+                setSelectedAnnId(created.id)
+                setAnnDrawerOpen(true)
+              }}
+            />
           )}
 
           {/* 右侧参考图库 */}

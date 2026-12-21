@@ -65,6 +65,13 @@ function TourCard({ tour, token }: { tour: TourSummary; token: string }) {
       <div className="mem-tour-card__body">
         <h4>{tour.title}</h4>
         {tour.subtitle && <p className="mem-tour-card__sub">{tour.subtitle}</p>}
+        {((tour.openAnnotationCount ?? 0) > 0 || (tour.repliedAnnotationCount ?? 0) > 0) && (
+          <p className="mem-tour-card__sub">
+            {(tour.repliedAnnotationCount ?? 0) > 0 ? `设计师已回复 ${tour.repliedAnnotationCount} 条批注` : ''}
+            {(tour.repliedAnnotationCount ?? 0) > 0 && (tour.openAnnotationCount ?? 0) > 0 ? ' · ' : ''}
+            {(tour.openAnnotationCount ?? 0) > 0 ? `${tour.openAnnotationCount} 条待处理` : ''}
+          </p>
+        )}
         <div className="mem-tour-card__foot">
           <span>更新于 {tour.updatedAt?.slice(0, 10)}</span>
           <Link to={`/member/tours/${tour.id}`} className="mem-tour-card__cta">

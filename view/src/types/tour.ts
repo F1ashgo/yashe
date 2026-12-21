@@ -239,6 +239,35 @@ export interface TourAssetMeta {
   createdAt: string
 }
 
+export type AnnotationCategory = 'material' | 'size' | 'layout' | 'lighting' | 'other'
+export type AnnotationStatus = 'open' | 'in_progress' | 'resolved'
+
+export interface TourAnnotation {
+  id: number
+  tourId: number
+  tourTitle?: string | null
+  tourBadge?: string | null
+  userId: number
+  userName?: string | null
+  userEmail?: string | null
+  category: AnnotationCategory
+  content: string
+  pos: Vec3
+  cameraPos: Vec3
+  cameraTarget: Vec3
+  roomKey?: string | null
+  povId?: string | null
+  isBird: boolean
+  lighting?: LightingMode | null
+  hasPhoto: boolean
+  status: AnnotationStatus
+  adminReply?: string | null
+  reviewerName?: string | null
+  reviewedAt?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface TourSummary {
   id: number
   userId: number
@@ -251,6 +280,8 @@ export interface TourSummary {
   sceneType: string
   status: number
   updatedAt: string
+  openAnnotationCount?: number
+  repliedAnnotationCount?: number
 }
 
 export interface TourDetail {

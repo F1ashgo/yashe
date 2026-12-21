@@ -13,6 +13,7 @@ import com.yashe.config.JwtAuthenticationFilter;
 import com.yashe.config.SecurityConfig;
 import com.yashe.mapper.UserMapper;
 import com.yashe.service.InteractiveTourService;
+import com.yashe.service.TourAnnotationService;
 import com.yashe.service.TourException;
 import com.yashe.service.TourZipImportService;
 import com.yashe.util.JwtUtil;
@@ -38,6 +39,9 @@ class TourControllerSecurityTest {
 
     @MockBean
     private TourZipImportService zipImportService;
+
+    @MockBean
+    private TourAnnotationService annotationService;
 
     @MockBean
     private JwtUtil jwtUtil;

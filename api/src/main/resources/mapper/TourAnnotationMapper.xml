@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yashe.mapper.TourAnnotationMapper">
+
+  <sql id="selectJoined">
+    SELECT a.id, a.tour_id, a.user_id, a.category, a.content,
+           a.pos_x, a.pos_y, a.pos_z,
+           a.camera_pos_json, a.camera_target_json,
+           a.room_key, a.pov_id, a.is_bird, a.lighting,
+           a.photo_stored_name, a.photo_content_type,
+           a.status, a.admin_reply, a.reviewed_by, a.reviewed_at,
+           a.created_at, a.updated_at,
+           t.title AS tour_title, t.badge AS tour_badge,
+           u.name AS user_name, u.email AS user_email,
+           r.name AS reviewer_name
+    FROM tour_annotations a
+    LEFT JOIN interactive_tours t ON t.id = a.tour_id
+    LEFT JOIN users u ON u.id = a.user_id
+    LEFT JOIN users r ON r.id = a.reviewed_by
+  </sql>
+
+  <sql id="adminFilter">
+    <where>
+      <if test="status != null and status != ''">AND a.status = #{status}</if>
+      <if test="tourId != null">AND a.tour_id = #{tourId}</if>
+      <if test="userId != null">AND a.user_id = #{userId}</if>
+      <if test="keyword != null and keyword != ''">
+        AND (a.content LIKE CONCAT('%', #{keyword}, '%')
+          OR a.admin_reply LIKE CONCAT('%', #{keyword}, '%')
+          OR t.title LIKE CONCAT('%', #{keyword}, '%')
+          OR u.name LIKE CONCAT('%', #{keyword}, '%')
+          OR u.email LIKE CONCAT('%', #{keyword}, '%'))
+      </if>
+    </where>
+  </sql>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO tour_annotations
+      (tour_id, user_id, category, content, pos_x, pos_y, pos_z,
+       camera_pos_json, camera_target_json, room_key, pov_id, is_bird, lighting,
+       photo_stored_name, photo_content_type, status)
+    VALUES
+      (#{tourId}, #{userId}, #{category}, #{content}, #{posX}, #{posY}, #{posZ},
+       #{cameraPosJson}, #{cameraTargetJson}, #{roomKey}, #{povId}, #{isBird}, #{lighting},
+       #{photoStoredName}, #{photoContentType}, #{status})
+  </insert>
+
+  <update id="updateContent">
+    UPDATE tour_annotations
+    SET category = #{category},
+        content = #{content},
+        photo_stored_name = #{photoStoredName},
+        photo_content_type = #{photoContentType},
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = #{id}
+  </update>
+
+  <update id="updateReview">
+    UPDATE tour_annotations
+    SET status = #{status},
+        admin_reply = #{adminReply},
+        reviewed_by = #{reviewedBy},
+        reviewed_at = #{reviewedAt},
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = #{id}
+  </update>
+
+  <delete id="deleteById">
+    DELETE FROM tour_annotations WHERE id = #{id}
+  </delete>
+
+  <select id="findById" resultType="com.yashe.entity.TourAnnotation">
+    <include refid="selectJoined"/>
+    WHERE a.id = #{id}
+  </select>
+
+  <select id="findByTourId" resultType="com.yashe.entity.TourAnnotation">
+    <include refid="selectJoined"/>
+    WHERE a.tour_id = #{tourId}
+    ORDER BY a.created_at ASC, a.id ASC
+  </select>
+
+  <select id="findAdminList" resultType="com.yashe.entity.TourAnnotation">
+    <include refid="selectJoined"/>
+    <include refid="adminFilter"/>
+    ORDER BY
+      CASE a.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,
+      a.created_at DESC, a.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countAdminList" resultType="int">
+    SELECT COUNT(*)
+    FROM tour_annotations a
+    LEFT JOIN interactive_tours t ON t.id = a.tour_id
+    LEFT JOIN users u ON u.id = a.user_id
+    <include refid="adminFilter"/>
+  </select>
+
+  <select id="countByStatus" resultType="int">
+    SELECT COUNT(*) FROM tour_annotations WHERE status = #{status}
+  </select>
+
+</mapper>

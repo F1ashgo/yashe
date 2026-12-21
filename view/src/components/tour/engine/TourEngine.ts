@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import type { LightingMode, SceneType, TourPov, TourSceneConfig, TourWalkZone } from '../../../types/tour'
+import type { LightingMode, SceneType, TourPov, TourSceneConfig, TourWalkZone, Vec3 } from '../../../types/tour'
 import { buildProceduralScene, type ProceduralSceneResult } from './proceduralBuilder'
 
 export interface ViewSnapshot extends Pick<TourPov, 'pos' | 'target'> {
@@ -151,6 +151,11 @@ export class TourEngine {
 
   private hotspotEls: (HTMLElement | null)[] = []
   private hotspotVecs: THREE.Vector3[]
+  private annotationMode = false
+  private onAnnotationPick: ((hit: { pos: Vec3; view: ViewSnapshot }) => void) | null = null
+  private annotationVecs: THREE.Vector3[] = []
+  private annotationEls: (HTMLElement | null)[] = []
+  private annotationVisible = true
   private minimapCanvas: HTMLCanvasElement | null = null
   private minimapCtx: CanvasRenderingContext2D | null = null
 
@@ -409,6 +414,47 @@ export class TourEngine {
     this.hotspotEls = els
   }
 
+  setAnnotationMode(on: boolean, onPick?: (hit: { pos: Vec3; view: ViewSnapshot }) => void) {
+    this.annotationMode = on
+    this.onAnnotationPick = on ? (onPick ?? null) : null
+    this.renderer.domElement.style.cursor = on ? 'crosshair' : ''
+  }
+
+  setAnnotationPins(pins: { pos: Vec3 }[], els: (HTMLElement | null)[], visible = true) {
+    this.annotationVecs = pins.map((p) => new THREE.Vector3(...p.pos))
+    this.annotationEls = els
+    this.annotationVisible = visible
+  }
+
+  flyToAnnotation(
+    cameraPos: Vec3,
+    cameraTarget: Vec3,
+    opts: { isBird?: boolean; lighting?: LightingMode | null; room?: string | null; povId?: string | null } = {},
+  ) {
+    this.stopTour()
+    const isBird = Boolean(opts.isBird)
+    this.state.isBird = isBird
+    this.controls.enabled = isBird
+    if (opts.room) this.state.room = opts.room
+    if (opts.povId) this.state.povId = opts.povId
+    if (opts.lighting) this.applyLighting(opts.lighting)
+    this.applyVisibility()
+    this.camAnim = {
+      startPos: this.camera.position.clone(),
+      startTarget: this.controls.target.clone(),
+      endPos: new THREE.Vector3(...cameraPos),
+      endTarget: new THREE.Vector3(...cameraTarget),
+      startTime: performance.now(),
+      duration: 650,
+    }
+    this.onState({
+      isBird: this.state.isBird,
+      room: this.state.room,
+      povId: this.state.povId,
+      lighting: this.state.lighting,
+    })
+  }
+
   setMinimapCanvas(canvas: HTMLCanvasElement | null) {
     if (this.minimapCanvas) this.minimapCanvas.removeEventListener('click', this.onMinimapClick)
     this.minimapCanvas = canvas
@@ -629,7 +675,6 @@ export class TourEngine {
 
   private onPointerUp = (e: PointerEvent) => {
     this.draggingLook = false
-    if (!this.procedural?.clickableMeshes.length) return
     if (document.pointerLockElement === this.renderer.domElement) return
     if (Math.hypot(e.clientX - this.downXY[0], e.clientY - this.downXY[1]) > 6) return
     if (e.target !== this.renderer.domElement) return
@@ -637,6 +682,39 @@ export class TourEngine {
     this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
     this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+
+    if (this.annotationMode && this.onAnnotationPick) {
+      this.raycaster.layers.mask = this.camera.layers.mask
+      const targets: THREE.Object3D[] = []
+      const horizonMesh = this.horizon?.mesh
+      this.scene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return
+        if (obj === this.ground || obj === horizonMesh) return
+        for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
+          if (!cur.visible) return
+        }
+        targets.push(obj)
+      })
+      const hits = this.raycaster.intersectObjects(targets, false)
+      this.raycaster.layers.set(0)
+      const hit = hits[0]
+      if (hit) {
+        const pt = hit.point.clone()
+        if (hit.face) {
+          const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize()
+          pt.addScaledVector(normal, 0.025)
+        }
+        const pos: Vec3 = [
+          Math.round(pt.x * 1000) / 1000,
+          Math.round(pt.y * 1000) / 1000,
+          Math.round(pt.z * 1000) / 1000,
+        ]
+        this.onAnnotationPick({ pos, view: this.captureView() })
+      }
+      return
+    }
+
+    if (!this.procedural?.clickableMeshes.length) return
     const hits = this.raycaster.intersectObjects(this.procedural.clickableMeshes, false)
     const hit = hits.find((h) => {
       let cur: THREE.Object3D | null = h.object
@@ -796,6 +874,7 @@ export class TourEngine {
     }
     this.renderer.render(this.scene, this.camera)
     this.updateHotspots()
+    this.updateAnnotationPins()
     this.updatePhotoContext(now)
     this.drawMinimap()
   }
@@ -863,6 +942,30 @@ export class TourEngine {
       el.style.display = 'flex'
       el.style.left = `${x}px`
       el.style.top = `${y}px`
+    })
+  }
+
+  private updateAnnotationPins() {
+    const w = this.container.clientWidth
+    const h = this.container.clientHeight
+    this.annotationEls.forEach((el, i) => {
+      if (!el) return
+      const vec = this.annotationVecs[i]
+      if (!vec || !this.annotationVisible) {
+        el.style.display = 'none'
+        return
+      }
+      const p = this.tmpVec.copy(vec).project(this.camera)
+      if (p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05) {
+        el.style.display = 'none'
+        return
+      }
+      const x = (p.x * 0.5 + 0.5) * w
+      const y = (-p.y * 0.5 + 0.5) * h
+      el.style.display = 'flex'
+      el.style.left = `${x}px`
+      el.style.top = `${y}px`
+      el.dataset.occluded = this.obstructed(vec) ? '1' : '0'
     })
   }
 

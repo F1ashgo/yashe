@@ -18,6 +18,8 @@ public class InteractiveTour {
     private Long createdBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+    private Integer openAnnotationCount;
+    private Integer repliedAnnotationCount;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -63,4 +65,10 @@ public class InteractiveTour {
 
     public LocalDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
+
+    public Integer getOpenAnnotationCount() { return openAnnotationCount; }
+    public void setOpenAnnotationCount(Integer openAnnotationCount) { this.openAnnotationCount = openAnnotationCount; }
+
+    public Integer getRepliedAnnotationCount() { return repliedAnnotationCount; }
+    public void setRepliedAnnotationCount(Integer repliedAnnotationCount) { this.repliedAnnotationCount = repliedAnnotationCount; }
 }

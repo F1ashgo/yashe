@@ -14,5 +14,7 @@ public record TourSummaryView(
     String coverAssetKey,
     String sceneType,
     Integer status,
-    LocalDateTime updatedAt
+    LocalDateTime updatedAt,
+    int openAnnotationCount,
+    int repliedAnnotationCount
 ) {}

@@ -1,8 +1,9 @@
 import FinishEditor from '../components/tour/FinishEditor'
 import ZipImportModal from '../components/tour/ZipImportModal'
+import AdminTourAnnotations from '../components/tour/AdminTourAnnotations'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
-import { ArrowLeft, Box, Copy, Eye, FileJson, FolderArchive, ImageIcon, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
+import { ArrowLeft, Box, Copy, Eye, FileJson, FolderArchive, ImageIcon, MapPin, Plus, RefreshCw, Search, Trash2, Upload } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
 import { TOUR_CONFIG_SKELETON, type SceneType, type TourAssetMeta, type TourDetail, type TourSceneConfig, type TourSummary } from '../types/tour'
@@ -82,8 +83,11 @@ function TourList() {
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
-  const [preview, setPreview] = useState<TourDetail | null>(null)
+  const [preview, setPreview] = useState<{ tour: TourDetail; annotationId?: number | null } | null>(null)
   const [zipOpen, setZipOpen] = useState(false)
+  const [tab, setTab] = useState<'tours' | 'annotations'>('tours')
+  const [annTourFilter, setAnnTourFilter] = useState<number | null>(null)
+  const [openAnnCount, setOpenAnnCount] = useState<number>(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -107,9 +111,15 @@ function TourList() {
     return () => window.clearTimeout(t)
   }, [load])
 
-  const openPreview = async (id: number) => {
+  useEffect(() => {
+    request<{ data: { openCount: number } }>('/admin/tour-annotations?page=1&size=1')
+      .then((r) => { if (r.ok) setOpenAnnCount(r.data.data.openCount ?? 0) })
+      .catch(() => {})
+  }, [request])
+
+  const openPreview = async (id: number, annotationId?: number | null) => {
     const r = await request<{ tour: TourDetail }>(`/admin/tours/${id}`)
-    if (r.ok) setPreview(r.data.tour)
+    if (r.ok) setPreview({ tour: r.data.tour, annotationId: annotationId ?? null })
     else setMessage({ type: 'err', text: r.message })
   }
 
@@ -142,9 +152,42 @@ function TourList() {
               <span className="dash-panel__eyebrow">3D Interactive Tours</span>
               <h2><Box size={18} /> 3D 方案管理</h2>
             </div>
-            <p>为会员创建专属 3D 互动方案。草稿仅管理员可预览；发布后会员可在「会员中心」查看。</p>
+            <p>为会员创建专属 3D 互动方案，或审阅回复客户在 3D 空间中提交的批注意见。</p>
           </div>
 
+          <div className="dash-tour-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'tours'}
+              className={`dash-tour-tab${tab === 'tours' ? ' is-active' : ''}`}
+              onClick={() => setTab('tours')}
+            >
+              <Box size={14} /> 方案列表
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'annotations'}
+              className={`dash-tour-tab${tab === 'annotations' ? ' is-active' : ''}`}
+              onClick={() => setTab('annotations')}
+            >
+              <MapPin size={14} /> 方案批注
+              {openAnnCount > 0 && <span className="dash-tour-tab__badge">{openAnnCount}</span>}
+            </button>
+          </div>
+
+          {tab === 'annotations' ? (
+            <AdminTourAnnotations
+              token={token}
+              request={request}
+              initialTourId={annTourFilter}
+              onClearTourFilter={() => setAnnTourFilter(null)}
+              onLocateIn3D={(tourId, annId) => openPreview(tourId, annId)}
+              onCountChanged={setOpenAnnCount}
+            />
+          ) : (
+            <>
           <div className="dash-tour-toolbar">
             <div className="dash-search dash-promo-filters__search">
               <Search size={18} />
@@ -179,7 +222,20 @@ function TourList() {
                 ) : list.map((t) => (
                   <tr key={t.id} className="dash-table__row">
                     <td>
-                      <div className="dash-tour-title">{t.badge && <span className="dash-tour-badge">{t.badge}</span>}{t.title}</div>
+                      <div className="dash-tour-title">
+                        {t.badge && <span className="dash-tour-badge">{t.badge}</span>}
+                        {t.title}
+                        {(t.openAnnotationCount ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            className="dash-tour-ann-chip"
+                            onClick={() => { setAnnTourFilter(t.id); setTab('annotations') }}
+                            title="查看该方案的待处理批注"
+                          >
+                            <MapPin size={11} /> {t.openAnnotationCount} 待处理
+                          </button>
+                        )}
+                      </div>
                       {t.subtitle && <div className="dash-tour-sub">{t.subtitle}</div>}
                     </td>
                     <td>
@@ -211,6 +267,8 @@ function TourList() {
               <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>下一页</button>
             </div>
           )}
+            </>
+          )}
         </section>
       </div>
 
@@ -220,14 +278,21 @@ function TourList() {
           initialUserId={userId ? Number(userId) : null}
           onClose={() => setZipOpen(false)}
           onImported={load}
-          onPreview={(t) => setPreview(t)}
+          onPreview={(t) => setPreview({ tour: t })}
           onEdit={(id) => { setZipOpen(false); setParams({ edit: String(id) }) }}
         />
       )}
 
       {preview && (
         <Suspense fallback={<div className="dash-tour-preview-loading">3D 查看器加载中…</div>}>
-          <PlanComparison tour={preview} token={token} adminPreview backLabel="关闭预览" onBack={() => setPreview(null)} />
+          <PlanComparison
+            tour={preview.tour}
+            initialAnnotationId={preview.annotationId}
+            token={token}
+            adminPreview
+            backLabel="关闭预览"
+            onBack={() => { setPreview(null); load() }}
+          />
         </Suspense>
       )}
     </div>

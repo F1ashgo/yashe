@@ -57,14 +57,18 @@
   </select>
 
   <select id="findPublishedByUserId" resultType="com.yashe.entity.InteractiveTour">
-    SELECT <include refid="summaryColumns"/>, t.scene_config
+    SELECT <include refid="summaryColumns"/>, t.scene_config,
+           (SELECT COUNT(*) FROM tour_annotations a WHERE a.tour_id = t.id AND a.status = 'open') AS open_annotation_count,
+           (SELECT COUNT(*) FROM tour_annotations a WHERE a.tour_id = t.id AND a.admin_reply IS NOT NULL AND a.admin_reply != '') AS replied_annotation_count
     FROM interactive_tours t
     WHERE t.user_id = #{userId} AND t.status = 1
     ORDER BY t.updated_at DESC, t.id DESC
   </select>
 
   <select id="findAdminList" resultType="com.yashe.entity.InteractiveTour">
-    SELECT <include refid="summaryColumns"/>, u.name AS user_name, u.email AS user_email
+    SELECT <include refid="summaryColumns"/>, u.name AS user_name, u.email AS user_email,
+           (SELECT COUNT(*) FROM tour_annotations a WHERE a.tour_id = t.id AND a.status = 'open') AS open_annotation_count,
+           (SELECT COUNT(*) FROM tour_annotations a WHERE a.tour_id = t.id AND a.admin_reply IS NOT NULL AND a.admin_reply != '') AS replied_annotation_count
     FROM interactive_tours t
     LEFT JOIN users u ON u.id = t.user_id
     <include refid="adminFilter"/>

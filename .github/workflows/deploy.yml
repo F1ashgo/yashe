@@ -46,30 +46,29 @@ jobs:
           VITE_API_BASE_URL: https://api.admys.cn/api
           VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
 
-      # 6. 通过 SCP 安全将编译好的文件上传到阿里云服务器
-      # 这里会将后端 JAR 包传到 /var/www/yashe/backend/
-      # 将前端静态文件传到 /var/www/yashe/frontend/
-      - name: Copy Files to Server via SCP
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_IP }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          source: "api/target/yashe-api-1.0.0.jar"
-          target: "/var/www/yashe/backend/"
-          strip_components: 2 # 剥离前两级目录前缀 (api/target/)，使 JAR 直接放入 backend/
+      # 6. 通过 rsync -azc 增量同步后端 JAR 与前端静态文件（按校验和跳过未变更的大图片/视频）
+      - name: Sync Backend & Frontend via rsync
+        env:
+          SSH_HOST: ${{ secrets.SERVER_IP }}
+          SSH_USER: ${{ secrets.SERVER_USER }}
+          SSH_KEY: ${{ secrets.SERVER_KEY }}
+          SSH_PORT: ${{ secrets.SERVER_PORT || 22 }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          SSH_CMD="ssh -i ~/.ssh/deploy_key -p ${SSH_PORT} -o StrictHostKeyChecking=no -o ServerAliveInterval=30"
 
-      - name: Copy Frontend Files to Server via SCP
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_IP }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_KEY }}
-          port: ${{ secrets.SERVER_PORT || 22 }}
-          source: "view/dist/*"
-          target: "/var/www/yashe/frontend/"
-          strip_components: 2 # 剥离前两级目录前缀 (view/dist/)，使静态文件直接放入 frontend/
+          rsync -az --partial --info=stats2 -e "$SSH_CMD" \
+            api/target/yashe-api-1.0.0.jar \
+            "${SSH_USER}@${SSH_HOST}:/var/www/yashe/backend/"
+
+          rsync -azc --info=stats2 -e "$SSH_CMD" \
+            view/dist/ \
+            "${SSH_USER}@${SSH_HOST}:/var/www/yashe/frontend/"
+
+          rm -f ~/.ssh/deploy_key
 
       # 7. 通过 SSH 远程重启服务器上的 Spring Boot 后端服务
       - name: Restart Backend Service via SSH

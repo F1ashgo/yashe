@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, Search, Ticket, UserPlus, Users } from 'lucide-react'
+import { Box, ChevronDown, ChevronUp, Plus, RefreshCw, RotateCcw, Search, Ticket, UserPlus, Users } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { API_BASE_URL } from '../config/api'
+import type { TourSummary } from '../types/tour'
 import {
   formatPromoBenefit,
   getMemberPromoStatusLabel,
@@ -10,6 +11,7 @@ import {
   type PromoRedemptionItem,
 } from '../utils/promo'
 import './Dashboard.css'
+import './AdminTours.css'
 
 interface Member {
   id: number
@@ -333,6 +335,75 @@ function MemberDetails({
           </>
         )}
       </div>
+      <MemberTourShortcuts member={member} token={token} onUnauthorized={onUnauthorized} />
+    </div>
+  )
+}
+
+function MemberTourShortcuts({
+  member,
+  token,
+  onUnauthorized,
+}: {
+  member: Member
+  token: string
+  onUnauthorized: () => void
+}) {
+  const navigate = useNavigate()
+  const [tours, setTours] = useState<TourSummary[] | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(`${API_BASE_URL}/admin/tours?userId=${member.id}&size=50`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (response.status === 401 || response.status === 403) return onUnauthorized()
+        const body = await response.json()
+        setTours(response.ok ? body.data.data.list || [] : [])
+      })
+      .catch(() => { if (!controller.signal.aborted) setTours([]) })
+    return () => controller.abort()
+  }, [member.id, token, onUnauthorized])
+
+  const createTour = () => {
+    const query = new URLSearchParams({
+      create: '1',
+      userId: String(member.id),
+      userLabel: `${member.name}（${member.email}）`,
+    })
+    navigate(`/admin/tours?${query}`)
+  }
+
+  return (
+    <div className="dash-member-tours">
+      <div className="dash-member-promo__head">
+        <h4><Box size={15} /> 3D 互动方案</h4>
+        <button type="button" className="dash-tour-btn" onClick={createTour}><Plus size={14} /> 为该会员添加 3D 方案</button>
+      </div>
+      {tours === null ? (
+        <div className="dash-member-promo__empty">加载中…</div>
+      ) : tours.length === 0 ? (
+        <div className="dash-member-promo__empty">该会员暂无 3D 方案</div>
+      ) : (
+        <div className="dash-member-tours__list">
+          {tours.map((tour) => (
+            <div key={tour.id} className="dash-member-tours__row">
+              <div className="dash-member-tours__row-main">
+                <strong>{tour.title}</strong>
+                {tour.status === 1
+                  ? <span className="dash-promo-badge dash-promo-badge--used">已发布</span>
+                  : <span className="dash-promo-badge dash-tour-badge--draft">草稿</span>}
+                <span className="dash-member-promo__meta">更新于 {tour.updatedAt?.replace('T', ' ').slice(0, 16)}</span>
+              </div>
+              <div className="dash-tour-actions">
+                <button type="button" onClick={() => navigate(`/admin/tours?edit=${tour.id}`)}>编辑 / 预览</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

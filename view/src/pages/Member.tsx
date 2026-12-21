@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, User, Mail, Phone, Lock, Gift, Eye, EyeOff, LogOut, Loader2, Copy, Check, Star, Bell } from 'lucide-react'
 import './Member.css'
+import MemberTours from '../components/MemberTours'
 import { API_BASE_URL } from '../config/api'
 import {
   formatPromoBenefit,
@@ -202,6 +203,7 @@ function Member() {
         <section className="mem-form-section">
           <div className="container">
             <div className="mem-form-wrapper mem-form-wrapper--member">
+              <MemberTours />
               <section className="mem-member-column">
                 <div className="mem-profile">
                   <div className="mem-profile__avatar">{user.name[0]}</div>

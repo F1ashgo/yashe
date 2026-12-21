@@ -34,9 +34,16 @@ APP_LOG="${APP_LOG:-${LOG_DIR}/api.log}"
 APP_LOG_MAX_MB="${APP_LOG_MAX_MB:-100}"
 API_HEALTH_URL="${API_HEALTH_URL:-http://127.0.0.1:8080}"
 DISK_USAGE_LIMIT="${DISK_USAGE_LIMIT:-90}"
+# 3D 方案私有素材目录（与后端 YASHE_TOUR_STORAGE_DIR 一致）；未配置则跳过
+TOUR_STORAGE_DIR="${TOUR_STORAGE_DIR:-}"
+# 模型文件较大，默认仅保留 7 天的素材归档
+TOUR_BACKUP_RETENTION_DAYS="${TOUR_BACKUP_RETENTION_DAYS:-7}"
 
 if [[ "${1:-}" == "--dry-run" ]]; then
     printf 'mysqldump --defaults-extra-file=%q --no-tablespaces %q\n' "$MYSQL_DEFAULTS_FILE" "$DB_NAME"
+    if [[ -n "$TOUR_STORAGE_DIR" ]]; then
+        printf 'tar -czf %q -C %q %q\n' "${BACKUP_DIR}/private_tours_auto_<timestamp>.tar.gz" "$(dirname "$TOUR_STORAGE_DIR")" "$(basename "$TOUR_STORAGE_DIR")"
+    fi
     exit 0
 fi
 
@@ -74,6 +81,22 @@ fi
 log_info "清理 ${BACKUP_RETENTION_DAYS} 天以前的旧备份文件..."
 find "$BACKUP_DIR" -mtime "+$BACKUP_RETENTION_DAYS" -name "${DB_NAME}_auto_*.sql.gz" -exec rm -f {} \;
 log_info "旧备份清理完成。"
+
+# 3D 方案私有素材归档（数据库只保存素材元数据，文件必须一并备份）
+if [[ -n "$TOUR_STORAGE_DIR" ]]; then
+    if [[ -d "$TOUR_STORAGE_DIR" ]]; then
+        TOUR_BACKUP_FILE="${BACKUP_DIR}/private_tours_auto_$(date +%Y%m%d_%H%M%S).tar.gz"
+        if tar -czf "$TOUR_BACKUP_FILE" -C "$(dirname "$TOUR_STORAGE_DIR")" "$(basename "$TOUR_STORAGE_DIR")"; then
+            chmod 600 "$TOUR_BACKUP_FILE"
+            log_info "3D 方案素材归档成功。文件保存至: $TOUR_BACKUP_FILE"
+        else
+            log_error "3D 方案素材归档失败！请检查磁盘空间或目录权限：$TOUR_STORAGE_DIR"
+        fi
+        find "$BACKUP_DIR" -mtime "+$TOUR_BACKUP_RETENTION_DAYS" -name "private_tours_auto_*.tar.gz" -exec rm -f {} \;
+    else
+        log_warn "3D 方案素材目录不存在，跳过归档：$TOUR_STORAGE_DIR"
+    fi
+fi
 
 
 # ----------------- 3. 日志归档与清理 (链路2) -----------------

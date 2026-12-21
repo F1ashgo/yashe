@@ -1,0 +1,90 @@
+package com.yashe.controller;
+
+import com.yashe.config.AuthenticatedUser;
+import com.yashe.dto.ApiResponse;
+import com.yashe.dto.TourDetailView;
+import com.yashe.dto.TourUpsertRequest;
+import com.yashe.service.InteractiveTourService;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+/** 后台 3D 方案管理（/api/admin/** 已限制为 ADMIN）。素材读取复用 /api/tours/{id}/assets/{key}。 */
+@RestController
+@RequestMapping("/api/admin/tours")
+public class AdminTourController {
+    private final InteractiveTourService tourService;
+
+    public AdminTourController(InteractiveTourService tourService) {
+        this.tourService = tourService;
+    }
+
+    @GetMapping
+    public ResponseEntity<ApiResponse> list(
+        @RequestParam(required = false) Long userId,
+        @RequestParam(required = false) Integer status,
+        @RequestParam(defaultValue = "") String keyword,
+        @RequestParam(defaultValue = "1") int page,
+        @RequestParam(defaultValue = "20") int size
+    ) {
+        return ResponseEntity.ok(ApiResponse.success("OK")
+            .put("data", tourService.listAdmin(userId, status, keyword, page, size)));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse> detail(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success("OK").put("tour", tourService.getAdminDetail(id)));
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponse> create(
+        @Valid @RequestBody TourUpsertRequest request,
+        @AuthenticationPrincipal AuthenticatedUser principal
+    ) {
+        TourDetailView tour = tourService.create(request, principal == null ? null : principal.userId());
+        return ResponseEntity.ok(ApiResponse.success("草稿已创建").put("tour", tour));
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<ApiResponse> update(@PathVariable Long id, @Valid @RequestBody TourUpsertRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("已保存").put("tour", tourService.update(id, request)));
+    }
+
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<ApiResponse> updateStatus(@PathVariable Long id, @RequestParam Integer status) {
+        tourService.updateStatus(id, status);
+        return ResponseEntity.ok(ApiResponse.success(status == 1 ? "已发布" : "已下架"));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse> delete(@PathVariable Long id) {
+        tourService.delete(id);
+        return ResponseEntity.ok(ApiResponse.success("删除成功"));
+    }
+
+    @PostMapping("/{id}/assets")
+    public ResponseEntity<ApiResponse> uploadAsset(
+        @PathVariable Long id,
+        @RequestParam("file") MultipartFile file,
+        @RequestParam(value = "assetKey", required = false) String assetKey
+    ) {
+        return ResponseEntity.ok(ApiResponse.success("上传成功").put("asset", tourService.uploadAsset(id, file, assetKey)));
+    }
+
+    @DeleteMapping("/{id}/assets/{assetId}")
+    public ResponseEntity<ApiResponse> deleteAsset(@PathVariable Long id, @PathVariable Long assetId) {
+        tourService.deleteAsset(id, assetId);
+        return ResponseEntity.ok(ApiResponse.success("素材已删除"));
+    }
+}

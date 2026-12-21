@@ -66,6 +66,9 @@ backup/
 
 # Uploads (runtime user files)
 api/uploads/
+# Private 3D tour assets (never commit client files)
+api/private-tours/
+private-tours/
 
 # Git Worktrees
 .worktrees/

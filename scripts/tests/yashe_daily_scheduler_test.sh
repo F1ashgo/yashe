@@ -48,5 +48,19 @@ output="$(env YASHE_MAINTENANCE_ENV="$tmp/maintenance.env" YASHE_SKIP_PERMISSION
     echo "dry-run must not expose a password argument" >&2
     exit 1
 }
+[[ "$output" != *'tar -czf'* ]] || {
+    echo "dry-run must skip tour asset archive when TOUR_STORAGE_DIR is unset" >&2
+    exit 1
+}
 
-echo "PASS: maintenance script fails closed and keeps credentials out of process arguments"
+cat >> "$tmp/maintenance.env" <<EOF
+TOUR_STORAGE_DIR=$tmp/private-tours
+EOF
+output="$(env YASHE_MAINTENANCE_ENV="$tmp/maintenance.env" YASHE_SKIP_PERMISSION_CHECK=1 bash "$script" --dry-run)"
+[[ "$output" == *'tar -czf'*'private_tours_auto_'*'private-tours'* ]] || {
+    echo "dry-run must archive TOUR_STORAGE_DIR when configured" >&2
+    echo "$output" >&2
+    exit 1
+}
+
+echo "PASS: maintenance script fails closed, keeps credentials out of process arguments, and archives tour assets"

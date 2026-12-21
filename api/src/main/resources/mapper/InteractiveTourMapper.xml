@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yashe.mapper.InteractiveTourMapper">
+
+  <sql id="summaryColumns">
+    t.id, t.user_id, t.title, t.subtitle, t.badge, t.cover_asset_key, t.scene_type,
+    t.model_asset_key, t.status, t.created_by, t.created_at, t.updated_at
+  </sql>
+
+  <sql id="adminFilter">
+    <where>
+      <if test="userId != null">AND t.user_id = #{userId}</if>
+      <if test="status != null">AND t.status = #{status}</if>
+      <if test="keyword != null and keyword != ''">
+        AND (t.title LIKE CONCAT('%', #{keyword}, '%')
+          OR u.email LIKE CONCAT('%', #{keyword}, '%')
+          OR u.name LIKE CONCAT('%', #{keyword}, '%'))
+      </if>
+    </where>
+  </sql>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO interactive_tours
+      (user_id, title, subtitle, badge, cover_asset_key, scene_type, model_asset_key, scene_config, status, created_by)
+    VALUES
+      (#{userId}, #{title}, #{subtitle}, #{badge}, #{coverAssetKey}, #{sceneType}, #{modelAssetKey}, #{sceneConfig}, #{status}, #{createdBy})
+  </insert>
+
+  <update id="update">
+    UPDATE interactive_tours
+    SET user_id = #{userId},
+        title = #{title},
+        subtitle = #{subtitle},
+        badge = #{badge},
+        cover_asset_key = #{coverAssetKey},
+        scene_type = #{sceneType},
+        model_asset_key = #{modelAssetKey},
+        scene_config = #{sceneConfig},
+        updated_at = CURRENT_TIMESTAMP
+    WHERE id = #{id}
+  </update>
+
+  <update id="updateStatus">
+    UPDATE interactive_tours SET status = #{status}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+  </update>
+
+  <delete id="deleteById">
+    DELETE FROM interactive_tours WHERE id = #{id}
+  </delete>
+
+  <select id="findById" resultType="com.yashe.entity.InteractiveTour">
+    SELECT <include refid="summaryColumns"/>, t.scene_config, u.name AS user_name, u.email AS user_email
+    FROM interactive_tours t
+    LEFT JOIN users u ON u.id = t.user_id
+    WHERE t.id = #{id}
+  </select>
+
+  <select id="findPublishedByUserId" resultType="com.yashe.entity.InteractiveTour">
+    SELECT <include refid="summaryColumns"/>, t.scene_config
+    FROM interactive_tours t
+    WHERE t.user_id = #{userId} AND t.status = 1
+    ORDER BY t.updated_at DESC, t.id DESC
+  </select>
+
+  <select id="findAdminList" resultType="com.yashe.entity.InteractiveTour">
+    SELECT <include refid="summaryColumns"/>, u.name AS user_name, u.email AS user_email
+    FROM interactive_tours t
+    LEFT JOIN users u ON u.id = t.user_id
+    <include refid="adminFilter"/>
+    ORDER BY t.updated_at DESC, t.id DESC
+    LIMIT #{limit} OFFSET #{offset}
+  </select>
+
+  <select id="countAdminList" resultType="int">
+    SELECT COUNT(*)
+    FROM interactive_tours t
+    LEFT JOIN users u ON u.id = t.user_id
+    <include refid="adminFilter"/>
+  </select>
+
+</mapper>

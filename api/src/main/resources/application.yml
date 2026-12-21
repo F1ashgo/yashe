@@ -15,8 +15,10 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 15MB
-      max-request-size: 20MB
+      # 全局上限（3D 模型 .glb 需要）；各接口仍单独限制：社交媒体/方案图片 15MB，模型 50MB
+      max-file-size: 50MB
+      max-request-size: 60MB
+      file-size-threshold: 2MB
 
 mybatis:
   mapper-locations: classpath:mapper/*.xml
@@ -36,3 +38,5 @@ app:
   turnstile:
     secret: ${YASHE_TURNSTILE_SECRET_KEY:${TURNSTILE_SECRET_KEY:}}
   upload-dir: ${YASHE_UPLOAD_DIR:./uploads}
+  # 3D 方案私有素材目录：不对外静态暴露，仅通过 /api/tours/{id}/assets/{key} 鉴权访问
+  tour-storage-dir: ${YASHE_TOUR_STORAGE_DIR:./private-tours}

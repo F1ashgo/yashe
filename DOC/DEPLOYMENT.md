@@ -41,6 +41,8 @@ YASHE_JWT_SECRET=<YASHE_JWT_SECRET>
 YASHE_JWT_ACCESS_TTL=PT60M
 YASHE_ALLOWED_ORIGINS=https://www.admys.cn,https://admys.cn,https://yashe.pages.dev
 YASHE_TURNSTILE_SECRET_KEY=<TURNSTILE_SECRET_KEY>
+# 3D 方案私有素材目录：必须在 Web 根目录之外，仅后端运行用户可读写
+YASHE_TOUR_STORAGE_DIR=/var/lib/yashe/private-tours
 ```
 
 生产环境必须替换：
@@ -67,6 +69,31 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON yashe_db.* TO 'yashe_app'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```
 
+### 已上线数据库的增量迁移
+
+已有数据库按时间顺序执行 `sql/migrations/` 下尚未应用的脚本，执行前先备份：
+
+```bash
+mysqldump --defaults-extra-file=/etc/yashe/mysql-client.cnf yashe_db | gzip > /var/www/yashe/sql/backups/yashe_db_pre_tours_$(date +%Y%m%d_%H%M%S).sql.gz
+mysql --defaults-extra-file=/etc/yashe/mysql-client.cnf < sql/migrations/20261221_interactive_tours.sql
+```
+
+## 4.1 3D 互动方案私有素材
+
+3D 方案的 `.glb` 模型与实景图**不放在** `/api/uploads/`（公开目录），而是保存在 `YASHE_TOUR_STORAGE_DIR`，仅通过鉴权接口 `/api/tours/{id}/assets/{key}` 读取（会员只能读取自己已发布的方案，管理员可读取全部）。
+
+```bash
+sudo mkdir -p /var/lib/yashe/private-tours
+sudo chown <api运行用户>:<api运行用户> /var/lib/yashe/private-tours
+sudo chmod 700 /var/lib/yashe/private-tours
+```
+
+- **不要**在 Nginx 中为该目录配置 `location` / `alias` 静态访问。
+- 每日调度脚本在 `/etc/yashe/maintenance.env` 配置 `TOUR_STORAGE_DIR` 后会自动打包归档（默认保留 7 天，`TOUR_BACKUP_RETENTION_DAYS` 可调）。数据库只保存素材元数据，恢复时需同时恢复数据库备份与素材归档。
+- 上传限制：图片 ≤ 15MB（原图保存，不压缩），模型仅支持**未压缩、贴图已打包**的 `.glb` ≤ 50MB（Draco / Meshopt / KTX2 压缩与外部引用文件会被拒绝）。
+- 当前查看器面向**桌面浏览器**（Chrome / Edge / Safari），暂不支持手机与微信内置浏览器的触控操作。
+- 建模提示：在 Blender / SketchUp 中为需要切换的部件（门开/关、窗帘、天花板等）命名独立节点，后台 JSON 配置通过节点名控制显示；后台预览会提示找不到的节点。
+
 ## 5. Nginx 反代示例
 
 ```nginx
@@ -84,6 +111,8 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/api.your-domain.cn/privkey.pem;
 
     location / {
+        # 3D 方案 .glb 模型最大 50MB，请求体上限需 ≥ 60m
+        client_max_body_size 60m;
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -103,6 +132,9 @@ server {
 - 管理员账号密码已更换
 - Cloudflare SSL 模式使用 Full strict
 - API 域名证书有效
+- 已执行 `sql/migrations/20261221_interactive_tours.sql`
+- `YASHE_TOUR_STORAGE_DIR` 目录已创建且权限为 700，并已加入每日备份（`TOUR_STORAGE_DIR`）
+- Nginx `client_max_body_size` ≥ `60m`
 
 ## 7. 本地验证命令
 

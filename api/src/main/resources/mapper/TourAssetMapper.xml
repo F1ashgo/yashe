@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+  "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yashe.mapper.TourAssetMapper">
+
+  <sql id="columns">
+    id, tour_id, asset_key, original_name, stored_name, asset_type, content_type, file_size, created_at
+  </sql>
+
+  <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO tour_assets (tour_id, asset_key, original_name, stored_name, asset_type, content_type, file_size)
+    VALUES (#{tourId}, #{assetKey}, #{originalName}, #{storedName}, #{assetType}, #{contentType}, #{fileSize})
+  </insert>
+
+  <update id="updateFile">
+    UPDATE tour_assets
+    SET original_name = #{originalName},
+        stored_name = #{storedName},
+        asset_type = #{assetType},
+        content_type = #{contentType},
+        file_size = #{fileSize},
+        created_at = CURRENT_TIMESTAMP
+    WHERE id = #{id}
+  </update>
+
+  <delete id="deleteById">
+    DELETE FROM tour_assets WHERE id = #{id}
+  </delete>
+
+  <select id="findById" resultType="com.yashe.entity.TourAsset">
+    SELECT <include refid="columns"/> FROM tour_assets WHERE id = #{id}
+  </select>
+
+  <select id="findByTourIdAndKey" resultType="com.yashe.entity.TourAsset">
+    SELECT <include refid="columns"/> FROM tour_assets WHERE tour_id = #{tourId} AND asset_key = #{assetKey}
+  </select>
+
+  <select id="findByTourId" resultType="com.yashe.entity.TourAsset">
+    SELECT <include refid="columns"/> FROM tour_assets WHERE tour_id = #{tourId} ORDER BY asset_type ASC, asset_key ASC
+  </select>
+
+</mapper>

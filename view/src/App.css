@@ -11,7 +11,8 @@
   min-width: 0;
 }
 
-.admin-loading {
+.admin-loading,
+.tour-route-loading {
   min-height: 100vh;
   display: grid;
   place-items: center;

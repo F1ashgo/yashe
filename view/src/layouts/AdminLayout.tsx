@@ -42,6 +42,9 @@ function AdminLayout() {
         <NavLink to="/admin/promos" className={({ isActive }) => `dash-tab${isActive ? ' dash-tab--active' : ''}`}>
           优惠码管理
         </NavLink>
+        <NavLink to="/admin/tours" className={({ isActive }) => `dash-tab${isActive ? ' dash-tab--active' : ''}`}>
+          3D方案管理
+        </NavLink>
       </nav>
 
       <Outlet />

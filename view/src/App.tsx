@@ -19,10 +19,24 @@ const AdminNotifications = lazy(() => import('./pages/AdminNotifications'))
 const AdminUsers = lazy(() => import('./pages/AdminUsers'))
 const AdminContents = lazy(() => import('./pages/AdminContents'))
 const AdminPromos = lazy(() => import('./pages/AdminPromos'))
+const AdminTours = lazy(() => import('./pages/AdminTours'))
+const MemberTourView = lazy(() => import('./pages/MemberTourView'))
 
 function App() {
   const location = useLocation()
   const isAdmin = location.pathname.startsWith('/admin')
+  const isTourViewer = location.pathname.startsWith('/member/tours/')
+
+  // 全屏 3D 查看器：不渲染网站侧栏 / 页头 / 页脚
+  if (isTourViewer) {
+    return (
+      <Suspense fallback={<div className="tour-route-loading">3D 互动方案加载中…</div>}>
+        <Routes>
+          <Route path="/member/tours/:id" element={<MemberTourView />} />
+        </Routes>
+      </Suspense>
+    )
+  }
 
   if (isAdmin) {
     return (
@@ -38,6 +52,7 @@ function App() {
               <Route path="/admin/users" element={<AdminUsers />} />
               <Route path="/admin/contents" element={<AdminContents />} />
               <Route path="/admin/promos" element={<AdminPromos />} />
+              <Route path="/admin/tours" element={<AdminTours />} />
               <Route path="/admin/*" element={<Navigate to="/admin/notifications" replace />} />
             </Route>
           </Routes>

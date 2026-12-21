@@ -19,6 +19,7 @@ public class TourAnnotation {
     private String lighting;
     private String photoStoredName;
     private String photoContentType;
+    private String guestEditToken;
     private String status;
     private String adminReply;
     private Long reviewedBy;
@@ -64,6 +65,8 @@ public class TourAnnotation {
     public void setPhotoStoredName(String photoStoredName) { this.photoStoredName = photoStoredName; }
     public String getPhotoContentType() { return photoContentType; }
     public void setPhotoContentType(String photoContentType) { this.photoContentType = photoContentType; }
+    public String getGuestEditToken() { return guestEditToken; }
+    public void setGuestEditToken(String guestEditToken) { this.guestEditToken = guestEditToken; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public String getAdminReply() { return adminReply; }

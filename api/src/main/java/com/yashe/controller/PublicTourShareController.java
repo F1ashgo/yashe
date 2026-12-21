@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.yashe.dto.ApiResponse;
 import com.yashe.dto.TourAnnotationCreateRequest;
 import com.yashe.service.InteractiveTourService.StoredAsset;
+import com.yashe.service.TourAnnotationService.GuestCreatedAnnotation;
 import com.yashe.service.TourException;
 import com.yashe.service.TourShareService;
 import com.yashe.service.TourShareService.SharedTourBundle;
@@ -16,9 +17,13 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -84,8 +89,52 @@ public class PublicTourShareController {
         } catch (IOException e) {
             throw new TourException(400, "批注数据格式无效");
         }
+        GuestCreatedAnnotation created = shareService.createGuestAnnotation(token, planId, req, photo);
         return ResponseEntity.ok(ApiResponse.success("批注已提交")
-            .put("annotation", shareService.createGuestAnnotation(token, planId, req, photo)));
+            .put("annotation", created.annotation())
+            .put("editToken", created.editToken()));
+    }
+
+    @PutMapping(value = "/plans/{planId}/annotations/{annId}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<ApiResponse> updateAnnotation(
+        @PathVariable String token,
+        @PathVariable Long planId,
+        @PathVariable Long annId,
+        @RequestHeader(value = "X-Guest-Edit-Token", required = false) String editToken,
+        @RequestBody TourAnnotationCreateRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.success("批注已更新")
+            .put("annotation", shareService.updateGuestAnnotation(token, planId, annId, editToken, request, null)));
+    }
+
+    @PutMapping(value = "/plans/{planId}/annotations/{annId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse> updateAnnotationWithPhoto(
+        @PathVariable String token,
+        @PathVariable Long planId,
+        @PathVariable Long annId,
+        @RequestHeader(value = "X-Guest-Edit-Token", required = false) String editToken,
+        @RequestParam("payload") String payloadJson,
+        @RequestParam(value = "photo", required = false) MultipartFile photo
+    ) {
+        TourAnnotationCreateRequest req;
+        try {
+            req = objectMapper.readValue(payloadJson, TourAnnotationCreateRequest.class);
+        } catch (IOException e) {
+            throw new TourException(400, "批注数据格式无效");
+        }
+        return ResponseEntity.ok(ApiResponse.success("批注已更新")
+            .put("annotation", shareService.updateGuestAnnotation(token, planId, annId, editToken, req, photo)));
+    }
+
+    @DeleteMapping("/plans/{planId}/annotations/{annId}")
+    public ResponseEntity<ApiResponse> deleteAnnotation(
+        @PathVariable String token,
+        @PathVariable Long planId,
+        @PathVariable Long annId,
+        @RequestHeader(value = "X-Guest-Edit-Token", required = false) String editToken
+    ) {
+        shareService.deleteGuestAnnotation(token, planId, annId, editToken);
+        return ResponseEntity.ok(ApiResponse.success("批注已删除"));
     }
 
     @GetMapping("/plans/{planId}/annotations/{annId}/photo")

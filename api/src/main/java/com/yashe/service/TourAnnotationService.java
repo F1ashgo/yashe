@@ -11,10 +11,14 @@ import com.yashe.entity.TourAnnotation;
 import com.yashe.mapper.TourAnnotationMapper;
 import com.yashe.service.InteractiveTourService.StoredAsset;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -30,6 +34,9 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class TourAnnotationService {
     private static final Logger LOG = LoggerFactory.getLogger(TourAnnotationService.class);
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    public record GuestCreatedAnnotation(TourAnnotationView annotation, String editToken) {}
 
     public static final long MAX_PHOTO_BYTES = 10L * 1024 * 1024;
     public static final int MAX_CONTENT_LEN = 1000;
@@ -74,16 +81,19 @@ public class TourAnnotationService {
         AuthenticatedUser principal
     ) {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
-        return createInternal(tour.getId(), principal.userId(), req, photo);
+        return createInternal(tour.getId(), principal.userId(), null, req, photo);
     }
 
-    TourAnnotationView createForGuest(Long tourId, TourAnnotationCreateRequest req, MultipartFile photo) {
-        return createInternal(tourId, null, req, photo);
+    GuestCreatedAnnotation createForGuest(Long tourId, TourAnnotationCreateRequest req, MultipartFile photo) {
+        String editToken = generateGuestEditToken();
+        TourAnnotationView created = createInternal(tourId, null, editToken, req, photo);
+        return new GuestCreatedAnnotation(created, editToken);
     }
 
     private TourAnnotationView createInternal(
         Long tourId,
         Long userId,
+        String guestEditToken,
         TourAnnotationCreateRequest req,
         MultipartFile photo
     ) {
@@ -127,6 +137,7 @@ public class TourAnnotationService {
             entity.setLighting(lighting);
             entity.setPhotoStoredName(storedName);
             entity.setPhotoContentType(contentType);
+            entity.setGuestEditToken(guestEditToken);
             entity.setStatus("open");
             annotationMapper.insert(entity);
             return toView(annotationMapper.findById(entity.getId()));
@@ -165,6 +176,29 @@ public class TourAnnotationService {
         if (!admin && !"open".equals(existing.getStatus())) {
             throw new TourException(409, "设计师已开始处理该批注，无法再修改");
         }
+        return applyContentUpdate(tour.getId(), existing, req, photo);
+    }
+
+    TourAnnotationView updateForGuest(
+        Long tourId,
+        Long annotationId,
+        String editToken,
+        TourAnnotationCreateRequest req,
+        MultipartFile photo
+    ) {
+        TourAnnotation existing = requireGuestOwned(tourId, annotationId, editToken);
+        if (!"open".equals(existing.getStatus())) {
+            throw new TourException(409, "设计师已开始处理该批注，无法再修改");
+        }
+        return applyContentUpdate(tourId, existing, req, photo);
+    }
+
+    private TourAnnotationView applyContentUpdate(
+        Long tourId,
+        TourAnnotation existing,
+        TourAnnotationCreateRequest req,
+        MultipartFile photo
+    ) {
         String content = cleanText(req == null ? null : req.getContent(), MAX_CONTENT_LEN);
         if (content == null) throw new TourException(400, "请填写批注内容（最多 1000 字）");
         existing.setContent(content);
@@ -177,7 +211,7 @@ public class TourAnnotationService {
         boolean deleteOld = false;
         try {
             if (photo != null && !photo.isEmpty()) {
-                SavedPhoto saved = savePhoto(tour.getId(), photo);
+                SavedPhoto saved = savePhoto(tourId, photo);
                 existing.setPhotoStoredName(saved.storedName());
                 existing.setPhotoContentType(saved.contentType());
                 newPhotoPath = saved.path();
@@ -188,14 +222,14 @@ public class TourAnnotationService {
                 deleteOld = oldPhotoName != null && !oldPhotoName.isBlank();
             }
             annotationMapper.updateContent(existing);
-            if (deleteOld) deletePhotoQuietly(tour.getId(), oldPhotoName);
+            if (deleteOld) deletePhotoQuietly(tourId, oldPhotoName);
             return toView(annotationMapper.findById(existing.getId()));
         } catch (TourException e) {
             deleteQuietly(newPhotoPath);
             throw e;
         } catch (IOException e) {
             deleteQuietly(newPhotoPath);
-            LOG.error("Failed to update annotation photo for tour {}", tour.getId(), e);
+            LOG.error("Failed to update annotation photo for tour {}", tourId, e);
             throw new TourException(500, "更新批注参考图失败");
         }
     }
@@ -239,6 +273,38 @@ public class TourAnnotationService {
         }
         annotationMapper.deleteById(existing.getId());
         deletePhotoQuietly(existing.getTourId(), existing.getPhotoStoredName());
+    }
+
+    void deleteForGuest(Long tourId, Long annotationId, String editToken) {
+        TourAnnotation existing = requireGuestOwned(tourId, annotationId, editToken);
+        if (!"open".equals(existing.getStatus())) {
+            throw new TourException(409, "设计师已开始处理该批注，无法删除");
+        }
+        annotationMapper.deleteById(existing.getId());
+        deletePhotoQuietly(existing.getTourId(), existing.getPhotoStoredName());
+    }
+
+    private TourAnnotation requireGuestOwned(Long tourId, Long annotationId, String editToken) {
+        TourAnnotation existing = requireForTour(tourId, annotationId);
+        String expected = existing.getGuestEditToken();
+        if (existing.getUserId() != null || expected == null || expected.isBlank()
+            || editToken == null || editToken.isBlank()) {
+            throw new TourException(403, "仅原提交浏览器可修改或删除该访客批注");
+        }
+        boolean matched = MessageDigest.isEqual(
+            expected.getBytes(StandardCharsets.UTF_8),
+            editToken.trim().getBytes(StandardCharsets.UTF_8)
+        );
+        if (!matched) {
+            throw new TourException(403, "仅原提交浏览器可修改或删除该访客批注");
+        }
+        return existing;
+    }
+
+    private static String generateGuestEditToken() {
+        byte[] bytes = new byte[24];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     public StoredAsset loadPhoto(Long tourId, Long annotationId, AuthenticatedUser principal) {

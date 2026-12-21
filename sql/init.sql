@@ -202,6 +202,7 @@ CREATE TABLE IF NOT EXISTS tour_annotations (
   lighting           VARCHAR(20)   DEFAULT 'day' COMMENT 'day / dusk / night',
   photo_stored_name  VARCHAR(255)  DEFAULT NULL COMMENT '私有目录参考图文件名',
   photo_content_type VARCHAR(100)  DEFAULT NULL,
+  guest_edit_token   VARCHAR(64)   DEFAULT NULL COMMENT '访客批注编辑凭证（仅创建时返回给原浏览器）',
   status             VARCHAR(20)   NOT NULL DEFAULT 'open' COMMENT 'open=待处理 / in_progress=处理中 / resolved=已解决',
   admin_reply        VARCHAR(1000) DEFAULT NULL COMMENT '设计师/管理员回复',
   reviewed_by        BIGINT        DEFAULT NULL COMMENT '审阅管理员 ID',

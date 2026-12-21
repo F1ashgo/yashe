@@ -106,6 +106,7 @@ CREATE TABLE tour_annotations (
   lighting VARCHAR(20) DEFAULT 'day',
   photo_stored_name VARCHAR(255),
   photo_content_type VARCHAR(100),
+  guest_edit_token VARCHAR(64),
   status VARCHAR(20) NOT NULL DEFAULT 'open',
   admin_reply VARCHAR(1000),
   reviewed_by BIGINT,

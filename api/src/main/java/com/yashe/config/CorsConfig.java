@@ -23,7 +23,7 @@ public class CorsConfig {
             .map(String::trim)
             .filter(origin -> !origin.isEmpty())
             .forEach(config::addAllowedOrigin);
-        config.setAllowedHeaders(List.of("Content-Type", "Authorization"));
+        config.setAllowedHeaders(List.of("Content-Type", "Authorization", "X-Guest-Edit-Token"));
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowCredentials(true);
         config.setMaxAge(3600L);

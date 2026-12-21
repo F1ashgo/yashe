@@ -11,6 +11,7 @@ import com.yashe.entity.TourShareLink;
 import com.yashe.mapper.InteractiveTourMapper;
 import com.yashe.mapper.TourShareLinkMapper;
 import com.yashe.service.InteractiveTourService.StoredAsset;
+import com.yashe.service.TourAnnotationService.GuestCreatedAnnotation;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -128,7 +129,7 @@ public class TourShareService {
         return annotationService.listByTourId(validPlanId);
     }
 
-    public TourAnnotationView createGuestAnnotation(
+    public GuestCreatedAnnotation createGuestAnnotation(
         String token,
         Long planId,
         TourAnnotationCreateRequest req,
@@ -140,6 +141,31 @@ public class TourShareService {
         }
         Long validPlanId = requireAllowedPlanId(link, planId);
         return annotationService.createForGuest(validPlanId, req, photo);
+    }
+
+    public TourAnnotationView updateGuestAnnotation(
+        String token,
+        Long planId,
+        Long annotationId,
+        String editToken,
+        TourAnnotationCreateRequest req,
+        MultipartFile photo
+    ) {
+        TourShareLink link = requireActiveLink(token);
+        if (!isAllowComments(link)) {
+            throw new TourException(403, "该分享链接仅支持浏览，暂未开放批注");
+        }
+        Long validPlanId = requireAllowedPlanId(link, planId);
+        return annotationService.updateForGuest(validPlanId, annotationId, editToken, req, photo);
+    }
+
+    public void deleteGuestAnnotation(String token, Long planId, Long annotationId, String editToken) {
+        TourShareLink link = requireActiveLink(token);
+        if (!isAllowComments(link)) {
+            throw new TourException(403, "该分享链接仅支持浏览，暂未开放批注");
+        }
+        Long validPlanId = requireAllowedPlanId(link, planId);
+        annotationService.deleteForGuest(validPlanId, annotationId, editToken);
     }
 
     public StoredAsset loadSharedAnnotationPhoto(String token, Long planId, Long annotationId) {

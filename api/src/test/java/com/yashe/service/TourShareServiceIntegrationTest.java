@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.yashe.dto.TourAnnotationCreateRequest;
+import com.yashe.dto.TourAnnotationReviewRequest;
 import com.yashe.dto.TourAnnotationView;
 import com.yashe.dto.TourDetailView;
 import com.yashe.dto.TourShareLinkRequest;
 import com.yashe.dto.TourShareLinkView;
 import com.yashe.dto.TourUpsertRequest;
 import com.yashe.service.InteractiveTourService.StoredAsset;
+import com.yashe.service.TourAnnotationService.GuestCreatedAnnotation;
 import com.yashe.service.TourShareService.SharedTourBundle;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -167,9 +169,12 @@ class TourShareServiceIntegrationTest {
 
         // 访客在关联方案上提交带图批注，显示为「访客」并出现在后台审阅列表
         MockMultipartFile photo = new MockMultipartFile("photo", "ref.png", "image/png", TourTestFiles.png());
-        TourAnnotationView guestAnn = shareService.createGuestAnnotation(
+        GuestCreatedAnnotation guestCreated = shareService.createGuestAnnotation(
             created.shareToken(), siblingDraftId, sampleAnnotation("建议这里加一盏壁灯"), photo
         );
+        TourAnnotationView guestAnn = guestCreated.annotation();
+        String editToken = guestCreated.editToken();
+        assertThat(editToken).hasSizeGreaterThanOrEqualTo(30);
         assertThat(guestAnn.userId()).isNull();
         assertThat(guestAnn.userName()).isEqualTo("访客");
         assertThat(guestAnn.hasPhoto()).isTrue();
@@ -180,6 +185,57 @@ class TourShareServiceIntegrationTest {
 
         StoredAsset loadedPhoto = shareService.loadSharedAnnotationPhoto(created.shareToken(), siblingDraftId, guestAnn.id());
         assertThat(Files.isRegularFile(loadedPhoto.path())).isTrue();
+
+        // 错误的 editToken 不能编辑或删除
+        TourAnnotationCreateRequest editReq = new TourAnnotationCreateRequest();
+        editReq.setContent("修改后的批注内容");
+        editReq.setCategory("lighting");
+        editReq.setRemovePhoto(true);
+        assertThatThrownBy(() -> shareService.updateGuestAnnotation(
+            created.shareToken(), siblingDraftId, guestAnn.id(), "wrong-token", editReq, null
+        ))
+            .isInstanceOf(TourException.class)
+            .extracting("status")
+            .isEqualTo(403);
+        assertThatThrownBy(() -> shareService.deleteGuestAnnotation(
+            created.shareToken(), siblingDraftId, guestAnn.id(), null
+        ))
+            .isInstanceOf(TourException.class)
+            .extracting("status")
+            .isEqualTo(403);
+
+        // 持原 editToken 可修改内容与移除图片
+        TourAnnotationView updatedAnn = shareService.updateGuestAnnotation(
+            created.shareToken(), siblingDraftId, guestAnn.id(), editToken, editReq, null
+        );
+        assertThat(updatedAnn.content()).isEqualTo("修改后的批注内容");
+        assertThat(updatedAnn.category()).isEqualTo("lighting");
+        assertThat(updatedAnn.hasPhoto()).isFalse();
+
+        // 管理员开始处理后，访客无法再修改或删除（409）
+        TourAnnotationReviewRequest reviewReq = new TourAnnotationReviewRequest();
+        reviewReq.setStatus("in_progress");
+        reviewReq.setAdminReply("已收到，正在调整");
+        annotationService.review(guestAnn.id(), reviewReq, adminId);
+        assertThatThrownBy(() -> shareService.updateGuestAnnotation(
+            created.shareToken(), siblingDraftId, guestAnn.id(), editToken, editReq, null
+        ))
+            .isInstanceOf(TourException.class)
+            .extracting("status")
+            .isEqualTo(409);
+        assertThatThrownBy(() -> shareService.deleteGuestAnnotation(
+            created.shareToken(), siblingDraftId, guestAnn.id(), editToken
+        ))
+            .isInstanceOf(TourException.class)
+            .extracting("status")
+            .isEqualTo(409);
+
+        // 访客新建一条 open 批注后可持原 editToken 删除
+        GuestCreatedAnnotation removable = shareService.createGuestAnnotation(
+            created.shareToken(), siblingDraftId, sampleAnnotation("临时批注"), null
+        );
+        shareService.deleteGuestAnnotation(created.shareToken(), siblingDraftId, removable.annotation().id(), removable.editToken());
+        assertThat(shareService.listSharedAnnotations(created.shareToken(), siblingDraftId)).hasSize(1);
 
         Map<String, Object> adminInbox = annotationService.listAdmin(null, siblingDraftId, null, null, 1, 20);
         @SuppressWarnings("unchecked")

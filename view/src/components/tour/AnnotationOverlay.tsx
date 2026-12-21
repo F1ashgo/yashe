@@ -27,6 +27,39 @@ export const ANNOTATION_STATUS_MAP: Record<AnnotationStatus, string> = {
   resolved: '已解决',
 }
 
+const GUEST_EDIT_TOKENS_KEY = 'yashe_guest_ann_tokens'
+
+function readGuestEditTokens(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(GUEST_EDIT_TOKENS_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+function getGuestEditToken(annId: number): string | null {
+  return readGuestEditTokens()[String(annId)] ?? null
+}
+
+function saveGuestEditToken(annId: number, editToken: string) {
+  try {
+    const map = readGuestEditTokens()
+    map[String(annId)] = editToken
+    localStorage.setItem(GUEST_EDIT_TOKENS_KEY, JSON.stringify(map))
+  } catch { /* ignore */ }
+}
+
+function removeGuestEditToken(annId: number) {
+  try {
+    const map = readGuestEditTokens()
+    delete map[String(annId)]
+    localStorage.setItem(GUEST_EDIT_TOKENS_KEY, JSON.stringify(map))
+  } catch { /* ignore */ }
+}
+
 export async function fetchAnnotationPhotoUrl(
   tourId: number,
   annotationId: number,
@@ -146,7 +179,11 @@ export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCance
       })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.message || '提交失败')
-      onCreated(json.data.annotation as TourAnnotation)
+      const created = json.data.annotation as TourAnnotation
+      if (shareToken && typeof json.data?.editToken === 'string' && json.data.editToken) {
+        saveGuestEditToken(created.id, json.data.editToken)
+      }
+      onCreated(created)
     } catch (e) {
       setError(e instanceof Error ? e.message : '提交失败')
     } finally {
@@ -302,9 +339,16 @@ export function AnnotationDrawer({
         removePhoto: editRemovePhoto,
       }))
       if (editPhoto) fd.append('photo', editPhoto)
-      const res = await fetch(`${API_BASE_URL}/tours/${tourId}/annotations/${ann.id}`, {
+      const isGuest = Boolean(guestMode && shareToken)
+      const url = isGuest
+        ? `${API_BASE_URL}/share/tours/${encodeURIComponent(shareToken!)}/plans/${tourId}/annotations/${ann.id}`
+        : `${API_BASE_URL}/tours/${tourId}/annotations/${ann.id}`
+      const headers: Record<string, string> = isGuest
+        ? { 'X-Guest-Edit-Token': getGuestEditToken(ann.id) || '' }
+        : { Authorization: `Bearer ${token}` }
+      const res = await fetch(url, {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${token}` },
+        headers,
         body: fd,
       })
       const json = await res.json().catch(() => ({}))
@@ -325,12 +369,19 @@ export function AnnotationDrawer({
     setBusyId(ann.id)
     setErr(null)
     try {
+      const isGuest = Boolean(guestMode && shareToken)
       const url = adminPreview
         ? `${API_BASE_URL}/admin/tour-annotations/${ann.id}`
-        : `${API_BASE_URL}/tours/${tourId}/annotations/${ann.id}`
-      const res = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
+        : isGuest
+          ? `${API_BASE_URL}/share/tours/${encodeURIComponent(shareToken!)}/plans/${tourId}/annotations/${ann.id}`
+          : `${API_BASE_URL}/tours/${tourId}/annotations/${ann.id}`
+      const headers: Record<string, string> = isGuest
+        ? { 'X-Guest-Edit-Token': getGuestEditToken(ann.id) || '' }
+        : { Authorization: `Bearer ${token}` }
+      const res = await fetch(url, { method: 'DELETE', headers })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.message || '删除失败')
+      if (isGuest) removeGuestEditToken(ann.id)
       onDeleted(ann.id)
     } catch (e) {
       setErr(e instanceof Error ? e.message : '删除失败')
@@ -475,7 +526,7 @@ export function AnnotationDrawer({
                   </div>
                 )}
 
-                {!adminPreview && !guestMode && ann.status === 'open' && !isEditing && (
+                {!adminPreview && ann.status === 'open' && !isEditing && (!guestMode || (allowComments && Boolean(getGuestEditToken(ann.id)))) && (
                   <div className="tv-ann-card__actions" onClick={(e) => e.stopPropagation()}>
                     <button type="button" onClick={() => startEdit(ann)}>
                       <Pencil size={12} /> 编辑

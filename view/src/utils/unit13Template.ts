@@ -156,14 +156,14 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
 
     // Foyer & Dining (shared by Plan A & Plan B)
     box(775, 0, 1425, 600, 0, 680, 'cabCream', { round: 4 }),
-    box(775, 0, 820, 600, 680, 2120, 'walnut'),
+    box(775, 25, 820, 575, 680, 2120, 'walnut'),
     box(775, 0, 1425, 25, 680, 2120, 'walnut'),
     box(775, 575, 1425, 600, 680, 2120, 'cabCream'),
     box(775, 0, 1425, 600, 2120, CEIL_H, 'cabCream', { round: 4 }),
     box(2400, 0, 3500, 350, 150, CEIL_H, 'cabCream', { round: 4 }),
     box(2415, 20, 3485, 60, 130, 150, 'ledWarm', { castShadow: false }),
     box(3500, 0, 4900, 350, 0, CEIL_H, 'walnut', { round: 4 }),
-    box(4550, 350, 4900, 2250, 0, 900, 'cabCream', { round: 4 }),
+    box(4550, 350, 4900, 2250, 0, 880, 'cabCream', { round: 4 }),
     box(4548, 350, 4900, 2250, 880, 905, 'charcoal'),
     box(4840, 350, 4900, 2250, 905, 1580, 'charcoal'),
     box(4560, 380, 4840, 2220, 1340, 1580, 'smokedGlass', { round: 2 }),

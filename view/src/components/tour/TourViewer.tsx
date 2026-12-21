@@ -1,10 +1,11 @@
-import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus } from 'lucide-react'
+import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus, Compass, Layers } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL } from '../../config/api'
 import type { LightingMode, SceneType, TourAnnotation, TourDetail, Vec3 } from '../../types/tour'
 import { createTourAssetLoader, TourAuthExpiredError, type TourAssetLoader } from '../../utils/tourAssets'
 import { collectImageAssetKeys } from '../../utils/validateTourConfig'
 import { AnnotationDraftModal, AnnotationDrawer } from './AnnotationOverlay'
+import VirtualJoystick from './VirtualJoystick'
 import { isWebGLAvailable, TourEngine, type EngineState, type ViewSnapshot } from './engine/TourEngine'
 import { resolveRoomPhoto } from './photoResolver'
 import './TourViewer.css'
@@ -48,9 +49,27 @@ const LIGHTING: { mode: LightingMode; label: string }[] = [
   { mode: 'night', label: '夜景' },
 ]
 
+const MOBILE_MEDIA = '(max-width: 760px), (pointer: coarse)'
+
+function useIsMobileViewer() {
+  const [mobile, setMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(MOBILE_MEDIA).matches : false,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia(MOBILE_MEDIA)
+    const update = () => setMobile(mq.matches)
+    update()
+    mq.addEventListener('change', update)
+    return () => mq.removeEventListener('change', update)
+  }, [])
+  return mobile
+}
+
 function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture, initialAnnotationId }: TourViewerProps) {
+  const isMobile = useIsMobileViewer()
   const [clean, setClean] = useState(false)
-  const [panel, setPanel] = useState(() => window.innerWidth > 760)
+  const [panel, setPanel] = useState(() => !window.matchMedia(MOBILE_MEDIA).matches)
+  const [lightPopOpen, setLightPopOpen] = useState(false)
   const config = tour.sceneConfig
   const canvasHost = useRef<HTMLDivElement>(null)
   const minimapRef = useRef<HTMLCanvasElement>(null)
@@ -270,8 +289,17 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     onPointerLeave: () => engine?.setPadMove(0, 0),
   })
 
+  const closeMobileSheets = useCallback(() => {
+    setPanel(false)
+    setGalleryOpen(false)
+    setAnnDrawerOpen(false)
+    setLightPopOpen(false)
+  }, [])
+
+  const anySheetOpen = panel || galleryOpen || annDrawerOpen || lightPopOpen
+
   return (
-    <div className={`tv-root${clean ? ' tv-clean' : ''}`} role="application" aria-label={`${tour.title} 3D 互动方案`}>
+    <div className={`tv-root${clean ? ' tv-clean' : ''}${isMobile ? ' tv-mobile' : ''}`} role="application" aria-label={`${tour.title} 3D 互动方案`}>
       <div ref={canvasHost} className="tv-canvas-host" />
 
       {phase.kind !== 'ready' && (
@@ -348,7 +376,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
           {/* 顶栏 */}
           <div className="tv-topbar">
             <div className="tv-brand tv-glass">
-              <button type="button" className="tv-back" onClick={onBack}>← {backLabel}</button>
+              <button type="button" className="tv-back" onClick={onBack}>← {isMobile ? '返回' : backLabel}</button>
               {tour.badge && <div className="tv-brand__badge">{tour.badge}</div>}
               <div className="tv-brand__text">
                 <div className="tv-brand__title">
@@ -359,16 +387,20 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               </div>
             </div>
 
-            <div className="tv-times tv-glass" role="group" aria-label="光线">
-              {LIGHTING.map((l) => (
-                <button key={l.mode} type="button" className={`tv-time${ui.lighting === l.mode ? ' is-active' : ''}`} onClick={() => engine.setLighting(l.mode)}>
-                  {l.mode === 'day' ? <Sun size={14} /> : l.mode === 'dusk' ? <Sunset size={14} /> : <Moon size={14} />} {l.label}
-                </button>
-              ))}
-            </div>
+            {!isMobile && (
+              <div className="tv-times tv-glass" role="group" aria-label="光线">
+                {LIGHTING.map((l) => (
+                  <button key={l.mode} type="button" className={`tv-time${ui.lighting === l.mode ? ' is-active' : ''}`} onClick={() => engine.setLighting(l.mode)}>
+                    {l.mode === 'day' ? <Sun size={14} /> : l.mode === 'dusk' ? <Sunset size={14} /> : <Moon size={14} />} {l.label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="tv-actions">
-              <button type="button" className="tv-glass tv-icon-btn" aria-expanded={panel} onClick={() => { setGalleryOpen(false); setPanel(!panel) }}>空间</button>
+              {!isMobile && (
+                <button type="button" className="tv-glass tv-icon-btn" aria-expanded={panel} onClick={() => { setGalleryOpen(false); setPanel(!panel) }}>空间</button>
+              )}
               {planOptions && planOptions.length > 2 && onSelectPlan ? (
                 <div className="tv-plans tv-glass" role="group" aria-label="方案对比">
                   {planOptions.map((opt) => (
@@ -385,8 +417,8 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               ) : (
                 onCompare && <button type="button" className="tv-glass tv-icon-btn" onClick={() => onCompare(engine.captureView())}>{compareLabel}</button>
               )}
-              <button type="button" className="tv-glass tv-icon-btn" title="隐藏界面" aria-label="隐藏界面" onClick={() => { setGalleryOpen(false); setAnnDrawerOpen(false); setAnnMode(false); setClean(true) }}><EyeOff size={16} /></button>
-              {!adminPreview && (
+              <button type="button" className="tv-glass tv-icon-btn" title="隐藏界面" aria-label="隐藏界面" onClick={() => { closeMobileSheets(); setAnnMode(false); setClean(true) }}><EyeOff size={16} /></button>
+              {!isMobile && !adminPreview && (
                 <button
                   type="button"
                   className={`tv-glass tv-icon-btn${annMode ? ' is-active' : ''}`}
@@ -395,29 +427,41 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                   <MessageSquarePlus size={15} /> {annMode ? '退出批注' : '批注模式'}
                 </button>
               )}
-              <button
-                type="button"
-                className={`tv-glass tv-icon-btn${annDrawerOpen ? ' is-active' : ''}`}
-                onClick={() => { setGalleryOpen(false); if (window.innerWidth <= 760) setPanel(false); setAnnDrawerOpen((v) => !v) }}
-              >
-                <MapPin size={15} /> 批注{annotations.length > 0 ? ` (${annotations.length})` : ''}
-              </button>
-              <button type="button" className={`tv-glass tv-icon-btn${!ui.isBird ? ' is-active' : ''}`} onClick={() => engine.enterWalk()}>
-                <Footprints size={15} /> {ui.isBird ? '漫游' : '锁定视角'}
-              </button>
-              <button type="button" className={`tv-glass tv-icon-btn${ui.touring ? ' is-active' : ''}`} onClick={() => engine.toggleTour()}>
-                {ui.touring ? <Square size={14} /> : <Play size={14} />} {ui.touring ? '停止' : '导览'}
-              </button>
-              {gallery.length > 0 && (
-                <button type="button" className={`tv-glass tv-icon-btn${galleryOpen ? ' is-active' : ''}`} onClick={() => { if (window.innerWidth <= 760) setPanel(false); setAnnDrawerOpen(false); setGalleryOpen((v) => !v) }}>
+              {!isMobile && (
+                <button
+                  type="button"
+                  className={`tv-glass tv-icon-btn${annDrawerOpen ? ' is-active' : ''}`}
+                  onClick={() => { setGalleryOpen(false); setAnnDrawerOpen((v) => !v) }}
+                >
+                  <MapPin size={15} /> 批注{annotations.length > 0 ? ` (${annotations.length})` : ''}
+                </button>
+              )}
+              {!isMobile && (
+                <button type="button" className={`tv-glass tv-icon-btn${!ui.isBird ? ' is-active' : ''}`} onClick={() => engine.enterWalk()}>
+                  <Footprints size={15} /> {ui.isBird ? '漫游' : '锁定视角'}
+                </button>
+              )}
+              {!isMobile && (
+                <button type="button" className={`tv-glass tv-icon-btn${ui.touring ? ' is-active' : ''}`} onClick={() => engine.toggleTour()}>
+                  {ui.touring ? <Square size={14} /> : <Play size={14} />} {ui.touring ? '停止' : '导览'}
+                </button>
+              )}
+              {!isMobile && gallery.length > 0 && (
+                <button type="button" className={`tv-glass tv-icon-btn${galleryOpen ? ' is-active' : ''}`} onClick={() => { setAnnDrawerOpen(false); setGalleryOpen((v) => !v) }}>
                   <Images size={15} /> 参考图
                 </button>
               )}
             </div>
           </div>
 
-          {/* 左侧面板 */}
+          {/* 左侧面板（移动端作为底部抽屉显示） */}
           <aside hidden={!panel} className="tv-left tv-glass">
+            {isMobile && (
+              <div className="tv-drawer__title">
+                <span><Layers size={14} /> 空间与视角</span>
+                <button type="button" className="tv-close" onClick={() => setPanel(false)} aria-label="关闭">✕</button>
+              </div>
+            )}
             {onCapture && <button type="button" className="tv-primary" onClick={() => onCapture(engine.captureView())}>用当前镜头更新所选视角</button>}
             <div>
               <div className="tv-section">空间导览</div>
@@ -428,7 +472,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                     type="button"
                     className={`tv-room${ui.room === r.key ? ' is-active' : ''}`}
                     disabled={!config.povs[r.key]?.length}
-                    onClick={() => { engine.selectRoom(r.key); if (window.innerWidth <= 760) setPanel(false) }}
+                    onClick={() => { engine.selectRoom(r.key); if (isMobile) setPanel(false) }}
                   >
                     {plainLabel(r.label)}
                   </button>
@@ -441,7 +485,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 <div className="tv-section">沉浸体验视角</div>
                 <div className="tv-povs">
                   {config.povs[ui.room].map((p) => (
-                    <button key={p.id} type="button" className={`tv-pov${ui.povId === p.id ? ' is-active' : ''}`} onClick={() => engine.selectPov(p.id)}>
+                    <button key={p.id} type="button" className={`tv-pov${ui.povId === p.id ? ' is-active' : ''}`} onClick={() => { engine.selectPov(p.id); if (isMobile) setPanel(false) }}>
                       <span>{plainLabel(p.name)}</span>
                       {p.tag && <span className="tv-pov__tag">{p.tag}</span>}
                     </button>
@@ -463,8 +507,8 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
             )}
           </aside>
 
-          {/* Walk 控制板 */}
-          {!ui.isBird && (
+          {/* Walk 控制板（桌面端键盘/按钮；移动端左下角 360° 虚拟摇杆） */}
+          {!ui.isBird && !isMobile && (
             <div className="tv-walkpad tv-glass">
               <button type="button" className="tv-walk-btn" title="前进 (↑ / W)" {...padHandlers(1, 0)}>▲</button>
               <button type="button" className="tv-walk-btn" title="后退 (↓ / S)" {...padHandlers(-1, 0)}>▼</button>
@@ -474,6 +518,91 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
                 <kbd>↑↓←→</kbd> / <kbd>WASD</kbd> 走动 · <kbd>Q/E</kbd> 高度 · <kbd>Shift</kbd> 加速 · 拖曳转头
               </span>
             </div>
+          )}
+
+          {isMobile && !ui.isBird && !annMode && !anySheetOpen && (
+            <div className="tv-joystick-zone">
+              <VirtualJoystick onMove={(fwd, right) => engine.setPadMove(fwd, right)} />
+              <span className="tv-joystick-hint">摇杆移动 · 滑屏环视</span>
+            </div>
+          )}
+
+          {/* 移动端光线 & 导览浮层 */}
+          {isMobile && lightPopOpen && (
+            <div className="tv-mobile-light-pop tv-glass">
+              <div className="tv-times" role="group" aria-label="光线">
+                {LIGHTING.map((l) => (
+                  <button key={l.mode} type="button" className={`tv-time${ui.lighting === l.mode ? ' is-active' : ''}`} onClick={() => engine.setLighting(l.mode)}>
+                    {l.mode === 'day' ? <Sun size={14} /> : l.mode === 'dusk' ? <Sunset size={14} /> : <Moon size={14} />} {l.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className={`tv-time${ui.touring ? ' is-active' : ''}`}
+                onClick={() => { engine.toggleTour(); setLightPopOpen(false) }}
+              >
+                {ui.touring ? <Square size={14} /> : <Play size={14} />} {ui.touring ? '停止导览' : '自动导览'}
+              </button>
+            </div>
+          )}
+
+          {/* 移动端底部导航栏 */}
+          {isMobile && (
+            <nav className="tv-mobile-dock tv-glass" aria-label="3D 导航控制">
+              <button
+                type="button"
+                className={`tv-dock-btn${panel ? ' is-active' : ''}`}
+                onClick={() => { const next = !panel; closeMobileSheets(); setPanel(next) }}
+              >
+                <Layers size={17} />
+                <span>空间</span>
+              </button>
+              <button
+                type="button"
+                className={`tv-dock-btn${lightPopOpen ? ' is-active' : ''}`}
+                onClick={() => { const next = !lightPopOpen; closeMobileSheets(); setLightPopOpen(next) }}
+              >
+                {ui.lighting === 'day' ? <Sun size={17} /> : ui.lighting === 'dusk' ? <Sunset size={17} /> : <Moon size={17} />}
+                <span>光线</span>
+              </button>
+              {!adminPreview && (
+                <button
+                  type="button"
+                  className={`tv-dock-btn${annMode ? ' is-active' : ''}`}
+                  onClick={() => { closeMobileSheets(); setAnnMode((v) => !v) }}
+                >
+                  <MessageSquarePlus size={17} />
+                  <span>{annMode ? '退出' : '批注点'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`tv-dock-btn${annDrawerOpen ? ' is-active' : ''}`}
+                onClick={() => { const next = !annDrawerOpen; closeMobileSheets(); setAnnMode(false); setAnnDrawerOpen(next) }}
+              >
+                <MapPin size={17} />
+                <span>批注{annotations.length > 0 ? `(${annotations.length})` : ''}</span>
+              </button>
+              {gallery.length > 0 && (
+                <button
+                  type="button"
+                  className={`tv-dock-btn${galleryOpen ? ' is-active' : ''}`}
+                  onClick={() => { const next = !galleryOpen; closeMobileSheets(); setGalleryOpen(next) }}
+                >
+                  <Images size={17} />
+                  <span>参考图</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`tv-dock-btn${!ui.isBird ? ' is-active' : ''}`}
+                onClick={() => { closeMobileSheets(); if (ui.isBird) engine.enterWalk(); else engine.enterBird() }}
+              >
+                {ui.isBird ? <Footprints size={17} /> : <Compass size={17} />}
+                <span>{ui.isBird ? '漫游' : '鸟瞰'}</span>
+              </button>
+            </nav>
           )}
 
           {/* 右下：参考图 + 小地图 */}

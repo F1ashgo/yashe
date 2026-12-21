@@ -226,3 +226,173 @@
   .tv-times svg { display: none; }
   .tv-brand__title-text { max-width: 22vw; }
 }
+
+/* ---------- Mobile 3D HUD & Virtual Joystick ---------- */
+.tv-mobile { height: 100dvh; }
+.tv-mobile .tv-canvas { touch-action: none; }
+.tv-mobile .tv-topbar {
+  top: max(10px, env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.tv-mobile .tv-brand { max-width: 58%; padding: 5px 8px; gap: 6px; }
+.tv-mobile .tv-brand__badge,
+.tv-mobile .tv-brand__sub,
+.tv-mobile .tv-mini > div,
+.tv-mobile .tv-mini:not(:has(.tv-photo)),
+.tv-mobile .tv-photo__caption { display: none; }
+.tv-mobile .tv-brand__title-text { font-size: 12px; max-width: 34vw; }
+.tv-mobile .tv-back { padding: 6px 8px; font-size: 12px; min-height: 32px; }
+.tv-mobile .tv-actions { width: auto; flex-wrap: nowrap; overflow-x: auto; gap: 6px; }
+.tv-mobile .tv-actions .tv-icon-btn { padding: 7px 10px; font-size: 12px; min-height: 34px; }
+
+/* Bottom dock */
+.tv-mobile-dock {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 6px 4px;
+  border-radius: 16px;
+}
+.tv-dock-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: var(--tv-sub);
+  padding: 6px 2px;
+  font-size: 10px;
+  line-height: 1.1;
+  cursor: pointer;
+  transition: color 0.16s, background 0.16s, border-color 0.16s;
+}
+.tv-dock-btn.is-active {
+  background: var(--tv-accent-soft);
+  border-color: rgba(212, 163, 115, 0.48);
+  color: #fae7d2;
+  font-weight: 600;
+}
+
+/* Mobile lighting & tour floating pill */
+.tv-mobile-light-pop {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 33;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  max-width: calc(100% - 20px);
+  overflow-x: auto;
+}
+.tv-mobile-light-pop .tv-times { padding: 0; }
+
+/* Mobile bottom sheets (rooms, annotations, gallery) */
+.tv-mobile .tv-left,
+.tv-mobile .tv-drawer {
+  top: auto;
+  left: 10px;
+  right: 10px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  width: auto;
+  max-width: none;
+  max-height: 54dvh;
+  min-height: 0;
+  border-radius: 16px;
+  z-index: 31;
+}
+
+/* Compact reference photo thumbnail above the dock */
+.tv-mobile .tv-mini {
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  right: 10px;
+  width: 112px;
+  padding: 4px;
+  z-index: 22;
+}
+.tv-mobile .tv-photo img,
+.tv-mobile .tv-photo__missing { height: 68px; }
+
+/* Left-thumb 360° virtual joystick */
+.tv-joystick-zone {
+  position: absolute;
+  left: 16px;
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.tv-joystick {
+  position: relative;
+  border-radius: 50%;
+  background: rgba(20, 20, 22, 0.46);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  transition: border-color 0.15s, background 0.15s;
+}
+.tv-joystick.is-active {
+  background: rgba(20, 20, 22, 0.62);
+  border-color: rgba(212, 163, 115, 0.72);
+}
+.tv-joystick__ring {
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+.tv-joystick__dir {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(212, 163, 115, 0.55);
+}
+.tv-joystick__dir--n { top: 4px; left: 50%; transform: translateX(-50%); }
+.tv-joystick__dir--s { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.tv-joystick__dir--e { right: 4px; top: 50%; transform: translateY(-50%); }
+.tv-joystick__dir--w { left: 4px; top: 50%; transform: translateY(-50%); }
+.tv-joystick__knob {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #f0cca3, #b58352);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  will-change: transform;
+}
+.tv-joystick-hint {
+  font-size: 10px;
+  color: rgba(245, 242, 237, 0.78);
+  background: rgba(20, 20, 22, 0.55);
+  padding: 2px 8px;
+  border-radius: 999px;
+  pointer-events: none;
+  white-space: nowrap;
+}

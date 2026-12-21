@@ -135,6 +135,7 @@ export class TourEngine {
   private keys: Record<string, boolean> = {}
   private padMove = { fwd: 0, right: 0 }
   private draggingLook = false
+  private lookPointerId: number | null = null
   private lastMouse: [number, number] = [0, 0]
   private downXY: [number, number] = [0, 0]
   private horizon?: ReturnType<typeof createHorizon>
@@ -323,6 +324,7 @@ export class TourEngine {
     canvas.addEventListener('pointerdown', this.onPointerDown)
     window.addEventListener('pointermove', this.onPointerMove)
     window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('pointercancel', this.onPointerCancel)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.onBlur)
@@ -388,6 +390,13 @@ export class TourEngine {
     } else {
       this.renderer.domElement.requestPointerLock?.()
     }
+  }
+
+  enterBird() {
+    this.stopTour()
+    if (this.state.isBird) return
+    const bird = [...this.povById.values()].find((p) => p.isBird)
+    if (bird) this.goToPov(bird.id, 700)
   }
 
   setLighting(mode: LightingMode) {
@@ -489,6 +498,7 @@ export class TourEngine {
     canvas.removeEventListener('pointerdown', this.onPointerDown)
     window.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('pointerup', this.onPointerUp)
+    window.removeEventListener('pointercancel', this.onPointerCancel)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('blur', this.onBlur)
@@ -650,9 +660,11 @@ export class TourEngine {
   // =====================================================================
 
   private onPointerDown = (e: PointerEvent) => {
+    if (e.target !== this.renderer.domElement) return
     this.downXY = [e.clientX, e.clientY]
-    if (!this.state.isBird && !this.camAnim) {
+    if (!this.state.isBird && !this.camAnim && this.lookPointerId === null) {
       this.draggingLook = true
+      this.lookPointerId = e.pointerId
       this.lastMouse = [e.clientX, e.clientY]
     }
   }
@@ -663,7 +675,7 @@ export class TourEngine {
       this.walkYaw -= e.movementX * 0.0024
       this.walkPitch = THREE.MathUtils.clamp(this.walkPitch - e.movementY * 0.0024, -1.35, 1.35)
       this.applyWalkLook()
-    } else if (this.draggingLook) {
+    } else if (this.draggingLook && e.pointerId === this.lookPointerId) {
       const dx = e.clientX - this.lastMouse[0]
       const dy = e.clientY - this.lastMouse[1]
       this.lastMouse = [e.clientX, e.clientY]
@@ -673,8 +685,18 @@ export class TourEngine {
     }
   }
 
+  private onPointerCancel = (e: PointerEvent) => {
+    if (e.pointerId === this.lookPointerId) {
+      this.draggingLook = false
+      this.lookPointerId = null
+    }
+  }
+
   private onPointerUp = (e: PointerEvent) => {
-    this.draggingLook = false
+    if (e.pointerId === this.lookPointerId) {
+      this.draggingLook = false
+      this.lookPointerId = null
+    }
     if (document.pointerLockElement === this.renderer.domElement) return
     if (Math.hypot(e.clientX - this.downXY[0], e.clientY - this.downXY[1]) > 6) return
     if (e.target !== this.renderer.domElement) return

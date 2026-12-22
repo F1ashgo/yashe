@@ -37,6 +37,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
+@org.springframework.context.annotation.Import(TourVersions.class)
+@org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class InteractiveTourService {
     private static final Logger LOG = LoggerFactory.getLogger(InteractiveTourService.class);
 
@@ -55,11 +57,13 @@ public class InteractiveTourService {
     private final TourFileInspector fileInspector;
     private final ObjectMapper objectMapper;
     private final Path storageRoot;
+    private final TourVersions versions;
+    TourVersions versions() { return versions; }
 
     public record StoredAsset(Path path, String contentType, long size, String assetKey) {}
 
     public InteractiveTourService(
-        InteractiveTourMapper tourMapper,
+        TourVersions versions, InteractiveTourMapper tourMapper,
         TourAssetMapper assetMapper,
         UserMapper userMapper,
         TourConfigValidator configValidator,
@@ -67,6 +71,7 @@ public class InteractiveTourService {
         ObjectMapper objectMapper,
         @Value("${app.tour-storage-dir:./private-tours}") String storageDir
     ) {
+        this.versions = versions;
         this.tourMapper = tourMapper;
         this.assetMapper = assetMapper;
         this.userMapper = userMapper;
@@ -82,8 +87,12 @@ public class InteractiveTourService {
 
     public List<TourSummaryView> listMine(Long userId) {
         return tourMapper.findPublishedByUserId(userId).stream()
-            .map(this::toSummary)
-            .toList();
+            .map(t -> {
+                var v=published(t.getId(),null);
+                t.setTitle(v.title()); t.setSubtitle(v.subtitle()); t.setBadge(v.badge());
+                t.setCoverAssetKey(v.coverAssetKey()); t.setSceneType(v.sceneType());
+                return toSummary(t);
+            }).toList();
     }
 
     /** 会员可查看自己已发布的方案；管理员可查看所有方案（含草稿）。其他情况一律 404。 */
@@ -98,12 +107,37 @@ public class InteractiveTourService {
     }
 
     public TourDetailView getViewable(Long tourId, AuthenticatedUser principal) {
-        return toDetail(requireViewable(tourId, principal));
+        InteractiveTour t = requireViewable(tourId, principal);
+        return "admin".equalsIgnoreCase(principal.role()) ? toDetail(t) : published(tourId, null);
+    }
+
+    public TourDetailView published(Long id,Integer rev) {
+        var t=versions.read(id,rev==null?versions.latest(id):rev);
+        // Listing visibility belongs to the plan, including plans first archived by a share.
+        var status=requireTour(id).getStatus();
+        if (status.equals(t.status())) return t;
+        return new TourDetailView(id,t.userId(),t.userName(),t.userEmail(),t.title(),t.subtitle(),t.badge(),
+            t.coverAssetKey(),t.sceneType(),t.modelAssetKey(),status,t.sceneConfig(),t.assets(),t.createdAt(),
+            t.updatedAt(),t.revision(),t.versions(),null);
+    }
+
+    public void baseline(Long id,Long admin) {
+        versions.lock(id);
+        if (versions.latest(id)==0) versions.snapshot(getAdminDetail(id),admin,"首次存档");
+    }
+
+    public StoredAsset archivedAsset(Long id,Integer rev,String key) {
+        int version=rev==null?versions.latest(id):rev;
+        var meta=versions.read(id,version).assets().stream().filter(a->a.assetKey().equals(key))
+            .findFirst().orElseThrow(TourException::notFound);
+        Path file=resolveStored(id,versions.stored(id,version,key));
+        if (file==null || !Files.isRegularFile(file)) throw TourException.notFound();
+        return new StoredAsset(file,meta.contentType(),meta.fileSize(),key);
     }
 
     public StoredAsset loadAsset(Long tourId, String assetKey, AuthenticatedUser principal) {
         InteractiveTour tour = requireViewable(tourId, principal);
-        return loadAssetByTourId(tour.getId(), assetKey);
+        return "admin".equalsIgnoreCase(principal.role()) ? loadAssetByTourId(tour.getId(), assetKey) : archivedAsset(tourId,null,assetKey);
     }
 
     StoredAsset loadAssetByTourId(Long tourId, String assetKey) {
@@ -133,8 +167,7 @@ public class InteractiveTourService {
         long offset = (long) (page - 1) * size;
         if (offset > Integer.MAX_VALUE) throw new TourException(400, "分页范围过大");
         List<TourSummaryView> list = tourMapper.findAdminList(userId, status, kw, (int) offset, size).stream()
-            .map(this::toSummary)
-            .toList();
+            .map(this::toSummary).toList();
         Map<String, Object> data = new HashMap<>();
         data.put("list", list);
         data.put("total", tourMapper.countAdminList(userId, status, kw));
@@ -147,6 +180,86 @@ public class InteractiveTourService {
         return toDetail(requireTour(tourId));
     }
 
+    public record Release(long id,int base,String draftKey,String summary) {}
+
+    public List<TourDetailView> publishVersions(List<Release> releases,Long admin) {
+        if (releases==null || releases.isEmpty()) throw new TourException(400,"请选择修订方案");
+        var results=new ArrayList<TourDetailView>();
+        for (var release: releases.stream().sorted(Comparator.comparingLong(Release::id)).toList()) {
+            Long id=release.id();
+            checkDraft(id,release.base(),release.draftKey());
+            var errors=publishErrors(requireTour(id));
+            if (!errors.isEmpty()) throw new TourException(400,String.join("；",errors));
+            var t=getAdminDetail(id);
+            for (var a:t.assets()) {
+                if (loadAssetByTourId(id,a.assetKey()).size()!=a.fileSize())
+                    throw new TourException(409,"素材不完整："+a.assetKey());
+            }
+            String summary=blankToNull(release.summary());
+            if (summary==null || summary.length()>240) throw new TourException(400,"请填写修订说明（最多240字）");
+            versions.snapshot(t,admin,summary);
+            results.add(published(id,null));
+        }
+        return results;
+    }
+
+    void checkDraft(Long id,int base,String key) {
+        versions.lock(id);
+        if (base<1 || versions.latest(id)!=base || !getAdminDetail(id).draftKey().equals(key))
+            throw new TourException(409,"方案或批注已更新，请重新载入并核对后再发布");
+    }
+
+    void clearDraftPins(Long id) {
+        versions.db.update("DELETE FROM tour_pin_locations WHERE rev=? AND annotation_id IN (SELECT id FROM tour_annotations WHERE tour_id=?)",
+            versions.latest(id)+1,id);
+    }
+
+    public TourDetailView restore(Long id,int source,Release expected) {
+        checkDraft(id,expected.base(),expected.draftKey());
+        var saved=published(id,source);
+        var t=requireTour(id);
+        t.setTitle(saved.title()); t.setSubtitle(saved.subtitle()); t.setBadge(saved.badge());
+        t.setSceneType(saved.sceneType()); t.setSceneConfig(versions.encode(saved.sceneConfig()));
+        t.setCoverAssetKey(saved.coverAssetKey()); t.setModelAssetKey(saved.modelAssetKey());
+        tourMapper.update(t);
+        clearDraftAssets(id);
+        for (var meta:saved.assets()) {
+            var asset=new TourAsset();
+            asset.setTourId(id); asset.setAssetKey(meta.assetKey()); asset.setOriginalName(meta.originalName());
+            asset.setFileSize(meta.fileSize()); asset.setAssetType(meta.assetType()); asset.setContentType(meta.contentType());
+            asset.setStoredName(versions.stored(id,source,meta.assetKey()));
+            assetMapper.insert(asset);
+        }
+        clearDraftPins(id);
+        versions.db.update("""
+            INSERT INTO tour_pin_locations(annotation_id,rev,coordinates)
+            SELECT p.annotation_id,?,p.coordinates FROM tour_pin_locations p JOIN tour_annotations a ON a.id=p.annotation_id
+            WHERE a.tour_id=? AND p.rev=?
+            """,expected.base()+1,id,source);
+        // Pins first posted on the source revision live on the original annotation.
+        versions.db.update("""
+            INSERT INTO tour_pin_locations(annotation_id,rev,coordinates)
+            SELECT a.id,?,CONCAT('[',a.pos_x,',',a.pos_y,',',a.pos_z,']')
+            FROM tour_annotations a LEFT JOIN tour_comment_origins o ON o.annotation_id=a.id
+            WHERE a.tour_id=? AND COALESCE(o.rev,1)=?
+            """,expected.base()+1,id,source);
+        return getAdminDetail(id);
+    }
+
+    public record Pin(int base,double[] pos) {}
+    public TourDetailView place(Long id,Long ann,Pin pin) {
+        versions.lock(id);
+        if (pin.base()<1 || pin.base()!=versions.latest(id)) throw new TourException(409,"请刷新版本");
+        if (versions.db.queryForObject("SELECT COUNT(*) FROM tour_annotations WHERE id=? AND tour_id=?",Integer.class,ann,id)!=1)
+            throw TourException.notFound();
+        if (pin.pos()!=null && (pin.pos().length!=3 || java.util.Arrays.stream(pin.pos()).anyMatch(n->!Double.isFinite(n))))
+            throw new TourException(400,"坐标无效");
+        versions.db.update("DELETE FROM tour_pin_locations WHERE annotation_id=? AND rev=?",ann,pin.base()+1);
+        versions.db.update("INSERT INTO tour_pin_locations(annotation_id,rev,coordinates) VALUES(?,?,?)",
+            ann,pin.base()+1,versions.encode(pin.pos()));
+        return getAdminDetail(id);
+    }
+
     public TourDetailView create(TourUpsertRequest request, Long adminId) {
         InteractiveTour tour = new InteractiveTour();
         apply(tour, request);
@@ -157,7 +270,12 @@ public class InteractiveTourService {
     }
 
     public TourDetailView update(Long tourId, TourUpsertRequest request) {
+        versions.lock(tourId);
         InteractiveTour tour = requireTour(tourId);
+        if (request.getDraftKey()!=null && !request.getDraftKey().equals(getAdminDetail(tourId).draftKey()))
+            throw new TourException(409,"草稿或批注已更新，请先刷新并核对");
+        if (!tour.getUserId().equals(request.getUserId()) && versions.latest(tourId)>0)
+            throw new TourException(409,"已存档的方案不可更换会员");
         apply(tour, request);
         if (Integer.valueOf(1).equals(tour.getStatus())) {
             List<String> errors = publishErrors(tour);
@@ -171,21 +289,26 @@ public class InteractiveTourService {
 
     public void updateStatus(Long tourId, Integer status) {
         if (status == null || (status != 0 && status != 1)) throw new TourException(400, "状态值无效");
+        versions.lock(tourId);
         InteractiveTour tour = requireTour(tourId);
         if (status == 1) {
             List<String> errors = publishErrors(tour);
             if (!errors.isEmpty()) throw new TourException(400, "无法发布：" + String.join("；", errors));
         }
         tourMapper.updateStatus(tourId, status);
+        if (status==1) baseline(tourId,tour.getCreatedBy());
     }
 
     public void delete(Long tourId) {
+        versions.lock(tourId);
+        if (versions.latest(tourId)>0) throw new TourException(409,"已存档方案请使用下架及撤销分享");
         requireTour(tourId);
         tourMapper.deleteById(tourId); // tour_assets 级联删除
         deleteDirectoryQuietly(tourDir(tourId));
     }
 
     public TourAssetView uploadAsset(Long tourId, MultipartFile file, String requestedKey) {
+        versions.lock(tourId);
         InteractiveTour tour = requireTour(tourId);
         if (file == null || file.isEmpty()) throw new TourException(400, "未选择文件");
 
@@ -265,6 +388,7 @@ public class InteractiveTourService {
     }
 
     public void deleteAsset(Long tourId, Long assetId) {
+        versions.lock(tourId);
         InteractiveTour tour = requireTour(tourId);
         TourAsset asset = assetMapper.findById(assetId);
         if (asset == null || !asset.getTourId().equals(tour.getId())) throw new TourException(404, "素材不存在");
@@ -401,7 +525,9 @@ public class InteractiveTourService {
         return new TourDetailView(
             t.getId(), t.getUserId(), t.getUserName(), t.getUserEmail(), t.getTitle(), t.getSubtitle(),
             t.getBadge(), t.getCoverAssetKey(), t.getSceneType(), t.getModelAssetKey(), t.getStatus(),
-            parseQuietly(t.getSceneConfig()), assets, t.getCreatedAt(), t.getUpdatedAt()
+            parseQuietly(t.getSceneConfig()), assets, t.getCreatedAt(), t.getUpdatedAt(),
+            versions.latest(t.getId()),versions.history(t.getId()),versions.key(t.getId(),java.util.Arrays.asList(
+                t.getSceneConfig(),t.getTitle(),t.getCoverAssetKey(),t.getSubtitle(),t.getBadge(),t.getModelAssetKey(),t.getSceneType()))
         );
     }
 
@@ -425,8 +551,18 @@ public class InteractiveTourService {
         return path.startsWith(dir) && dir.startsWith(storageRoot) ? path : null;
     }
 
+    void clearDraftAssets(Long id) {
+        for (var asset : assetMapper.findByTourId(id)) deleteStoredQuietly(id, asset.getStoredName());
+        versions.db.update("DELETE FROM tour_assets WHERE tour_id=?",id);
+    }
+
     private void deleteStoredQuietly(Long tourId, String storedName) {
-        deleteQuietly(resolveStored(tourId, storedName));
+        if (versions.retained(tourId,storedName)) return;
+        var file = resolveStored(tourId,storedName);
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+            new org.springframework.transaction.support.TransactionSynchronization() {
+                @Override public void afterCommit() { deleteQuietly(file); }
+            });
     }
 
     private static void deleteQuietly(Path path) {

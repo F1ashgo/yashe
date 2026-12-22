@@ -166,10 +166,10 @@ class TourAnnotationServiceIntegrationTest {
             .isInstanceOf(TourException.class)
             .extracting(e -> ((TourException) e).getStatus()).isEqualTo(409);
 
-        // Deleting the tour cascades DB rows and cleans up stored annotation photo
-        tourService.delete(publishedTourId);
-        assertThat(Files.exists(stored.path())).isFalse();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tour_annotations", Integer.class)).isZero();
+        // Published history must survive accidental deletion.
+        assertThatThrownBy(() -> tourService.delete(publishedTourId)).isInstanceOf(TourException.class);
+        assertThat(Files.exists(stored.path())).isTrue();
+        assertThat(annotationService.listForTour(publishedTourId,memberA)).hasSize(1);
     }
 
     @Test

@@ -118,6 +118,12 @@ public class TourZipImportService {
      */
     @Transactional
     public TourZipImportReport importZip(MultipartFile file, Long userId, boolean dryRun, Long adminId) {
+        return stage(file,userId,dryRun,adminId,Map.of());
+    }
+
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public TourZipImportReport stage(MultipartFile file, Long userId, boolean dryRun, Long adminId,
+            Map<String,InteractiveTourService.Release> targets) {
         if (file == null || file.isEmpty()) throw new TourException(400, "请选择要上传的 ZIP 方案包");
         if (file.getSize() > MAX_ZIP_BYTES) throw new TourException(413, "ZIP 方案包不能超过 150MB");
         if (userId == null || userMapper.findById(userId) == null) {
@@ -200,7 +206,16 @@ public class TourZipImportService {
                 return new TourZipImportReport(dryRun, allValid, projectName, reports, globalErrors, globalWarnings, List.of());
             }
 
-            // Persist all plans as drafts (status = 0)
+            if (!targets.isEmpty()) {
+                if (!targets.keySet().equals(seenKeys) || targets.values().stream().map(t->t.id()).distinct().count()!=targets.size())
+                    throw new TourException(400,"请为每套方案指定不同的原方案");
+                for (var target:targets.values().stream().sorted(Comparator.comparingLong(t->t.id())).toList()) {
+                    tourService.checkDraft(target.id(),target.base(),target.draftKey());
+                    if (!tourMapper.findById(target.id()).getUserId().equals(userId))
+                        throw new TourException(400,"不可跨会员修订");
+                }
+            }
+            // Existing IDs retain ownership, comparison links, share tokens and annotations.
             List<InteractiveTour> createdEntities = new ArrayList<>();
             for (PreparedPlan plan : preparedPlans) {
                 InteractiveTour tour = new InteractiveTour();
@@ -214,17 +229,40 @@ public class TourZipImportService {
                 tour.setSceneConfig(objectMapper.writeValueAsString(plan.sceneConfig()));
                 tour.setStatus(0);
                 tour.setCreatedBy(adminId);
-                tourMapper.insert(tour);
+                if (targets.isEmpty()) tourMapper.insert(tour);
+                else {
+                    Long id=targets.get(plan.key()).id();
+                    tour.setId(id);
+                    var previous=objectMapper.readTree(tourMapper.findById(id).getSceneConfig());
+                    ObjectNode cfg=plan.sceneConfig().deepCopy();
+                    for (String key:List.of("comparisonTourId","comparisonTourIds")) {
+                        cfg.remove(key);
+                        if (previous.has(key)) cfg.set(key,previous.get(key));
+                    }
+                    tour.setSceneConfig(objectMapper.writeValueAsString(cfg));
+                    tourMapper.update(tour);
+                    tourService.clearDraftPins(id);
+                    tourService.clearDraftAssets(id);
+                }
                 createdEntities.add(tour);
 
                 Path tourDir = tourService.tourDir(tour.getId());
                 Files.createDirectories(tourDir);
-                createdDirs.add(tourDir);
+                if (targets.isEmpty()) createdDirs.add(tourDir);
 
                 for (ValidatedAsset asset : plan.assets().values()) {
                     String storedName = UUID.randomUUID() + "." + asset.storedExt();
                     Path target = tourDir.resolve(storedName);
-                    Files.copy(asset.sourcePath(), target, StandardCopyOption.REPLACE_EXISTING);
+                    if (!targets.isEmpty()) {
+                        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                            new org.springframework.transaction.support.TransactionSynchronization() {
+                                public void afterCompletion(int status) {
+                                    if (status==STATUS_ROLLED_BACK) try { Files.deleteIfExists(target); }
+                                    catch (IOException e) { LOG.warn("Failed to remove staged asset",e); }
+                                }
+                            });
+                    }
+                    Files.copy(asset.sourcePath(), target);
 
                     TourAsset entity = new TourAsset();
                     entity.setTourId(tour.getId());
@@ -239,7 +277,7 @@ public class TourZipImportService {
             }
 
             // Cross-link sibling plans when 2+ plans are imported in the same project ZIP
-            if (createdEntities.size() >= 2) {
+            if (targets.isEmpty() && createdEntities.size() >= 2) {
                 List<Long> allIds = createdEntities.stream().map(InteractiveTour::getId).toList();
                 for (int i = 0; i < createdEntities.size(); i++) {
                     InteractiveTour tour = createdEntities.get(i);

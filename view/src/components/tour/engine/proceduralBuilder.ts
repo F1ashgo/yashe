@@ -28,6 +28,13 @@ export interface SlidingPanelAnim {
   toggleId: string
 }
 
+export interface DrawerAnim {
+  group: THREE.Group
+  openZ: number
+  closedZ: number
+  toggleId: string
+}
+
 export interface ScreenControl {
   mesh: THREE.Mesh
   ledMat: THREE.MeshBasicMaterial | null
@@ -43,6 +50,7 @@ export interface ProceduralSceneResult {
   doors: DoorAnim[]
   curtains: CurtainAnim[]
   slidingPanels: SlidingPanelAnim[]
+  drawers: DrawerAnim[]
   screens: ScreenControl[]
   screenOnMat: THREE.Material
   tvOffMat: THREE.Material
@@ -291,6 +299,7 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
   const doors: DoorAnim[] = []
   const curtains: CurtainAnim[] = []
   const slidingPanels: SlidingPanelAnim[] = []
+  const drawers: DrawerAnim[] = []
   const screens: ScreenControl[] = []
 
   const mirrors: Reflector[] = []
@@ -302,20 +311,38 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
     parent: THREE.Object3D,
     x1: number, d1: number, x2: number, d2: number, z1: number, z2: number,
     mat: THREE.Material,
-    opts: { round?: number; roundSegs?: number; cutTop?: boolean; rotX?: number; rotY?: number; rotZ?: number; castShadow?: boolean; receiveShadow?: boolean; povId?: string; name?: string } = {},
+    opts: { round?: number; roundSegs?: number; arch?: boolean; cutTop?: boolean; rotX?: number; rotY?: number; rotZ?: number; castShadow?: boolean; receiveShadow?: boolean; povId?: string; name?: string } = {},
   ) => {
     const sx = toM(Math.abs(x2 - x1))
     const sy = toM(Math.abs(z2 - z1))
     const sz = toM(Math.abs(d2 - d1))
     if (sx <= 0 || sy <= 0 || sz <= 0) return
+    const alongX = sx < sz
+    const makeArchShape = (w: number, h: number) => {
+      const r = Math.min(w / 2, h * 0.49)
+      const s = new THREE.Shape()
+      s.moveTo(-w / 2, -h / 2)
+      s.lineTo(w / 2, -h / 2)
+      s.lineTo(w / 2, h / 2 - r)
+      s.absarc(0, h / 2 - r, r, 0, Math.PI, false)
+      s.closePath()
+      return s
+    }
     const detail = geometry.edgeShading && (parent === root || parent.userData.cutaway)
-    const shade = detail && Math.max(sx,sy,sz) > .48 && !opts.round && !mat.transparent && mat !== ledWarm
+    const shade = detail && Math.max(sx,sy,sz) > .48 && !opts.round && !opts.arch && !mat.transparent && mat !== ledWarm
     const steps = (s: number) => shade ? Math.min(48, Math.ceil(s / .115)) : 1
-    const geo = mat === mats.stone && opts.round
-      ? roundedSlab(sx, sy, sz, toM(opts.round))
-      : opts.round
-        ? new RoundedBoxGeometry(sx, sy, sz, opts.roundSegs ?? 3, Math.min(toM(opts.round), sx * 0.45, sy * 0.45, sz * 0.45))
-        : new THREE.BoxGeometry(sx, sy, sz, steps(sx), steps(sy), steps(sz))
+    const geo = opts.arch
+      ? (() => {
+          const g = new THREE.ExtrudeGeometry(makeArchShape(alongX ? sz : sx, sy), { depth: alongX ? sx : sz, bevelEnabled: false, curveSegments: 48 })
+          g.center()
+          if (alongX) g.rotateY(Math.PI / 2)
+          return g
+        })()
+      : mat === mats.stone && opts.round
+        ? roundedSlab(sx, sy, sz, toM(opts.round))
+        : opts.round
+          ? new RoundedBoxGeometry(sx, sy, sz, opts.roundSegs ?? 3, Math.min(toM(opts.round), sx * 0.45, sy * 0.45, sz * 0.45))
+          : new THREE.BoxGeometry(sx, sy, sz, steps(sx), steps(sy), steps(sz))
     // Continuous floor joints across adjacent slabs. Anchor veneer to each face.
     if (mat === mats.floorTile || mat === mats.walnut) {
       const { position, normal, uv } = geo.attributes
@@ -346,8 +373,9 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
     if (opts.povId) { mesh.userData.povId = opts.povId; clickableMeshes.push(mesh) }
     parent.add(mesh)
     if (mat === mats.mirror && geometry.liveMirrors) {
-      const alongX = sx < sz
-      const mirror = new Reflector(new THREE.PlaneGeometry(alongX ? sz : sx, sy), {
+      const w = alongX ? sz : sx
+      const reflGeo = opts.arch ? new THREE.ShapeGeometry(makeArchShape(w, sy), 48) : new THREE.PlaneGeometry(w, sy)
+      const mirror = new Reflector(reflGeo, {
         color: 0x99938e, textureWidth: 768, textureHeight: 768, clipBias: .002, multisample: 0,
       })
       // Reflection cameras stay on layer 0 to prevent nested reflections.
@@ -427,20 +455,84 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
     }
     if (p.type === 'door') {
       const pivot = new THREE.Group()
-      pivot.position.set(toM(p.hx), 0, toM(p.hd))
+      pivot.position.set(toM(p.hx), toM(p.z1 ?? 0), toM(p.hd))
       const leaf = new THREE.Mesh(new RoundedBoxGeometry(toM(p.width), toM(p.height), toM(p.thick), 2, 0.004), getMat(p.mat))
       leaf.position.set(toM(p.width / 2), toM(p.height / 2), 0)
       leaf.castShadow = true
       leaf.receiveShadow = true
       pivot.add(leaf)
-      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 0.07), mats.charcoal)
-      handle.position.set(toM(p.width) - 0.09, 1.0, 0)
-      pivot.add(handle)
+      if (p.mat === 'mirror' && geometry.liveMirrors) {
+        const flipped = Math.abs(p.closedAngle) > 90
+        const refl = new Reflector(new THREE.PlaneGeometry(toM(p.width) - 0.008, toM(p.height) - 0.008), {
+          color: 0x99938e, textureWidth: 768, textureHeight: 768, clipBias: .002, multisample: 0,
+        })
+        refl.layers.set(1)
+        refl.rotation.y = flipped ? 0 : Math.PI
+        refl.position.set(toM(p.width / 2), toM(p.height / 2), (flipped ? 1 : -1) * (toM(p.thick) / 2 + 0.001))
+        pivot.add(refl)
+        mirrors.push(refl)
+      }
+      if (p.handle !== false) {
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.02, 0.07), mats.charcoal)
+        handle.position.set(toM(p.width) - 0.09, 1.0, 0)
+        pivot.add(handle)
+      }
       const open = THREE.MathUtils.degToRad(p.openAngle)
       const closed = THREE.MathUtils.degToRad(p.closedAngle)
       pivot.rotation.y = open
       parent.add(pivot)
       doors.push({ pivot, closed, open, toggleId: p.toggleId ?? 'doors' })
+      return
+    }
+    if (p.type === 'drawer') {
+      const [x1, d1, x2, d2, z1, z2] = p.bounds
+      const g = new THREE.Group()
+      const w = x2 - x1
+      const depth = d2 - d1
+      const ft = Math.min(18, depth * 0.2)
+      const wt = 10
+      const frontMat = getMat(p.mat)
+      const boxMat = getMat(p.boxMat ?? 'cabCream')
+      const handleMat = getMat(p.handleMat ?? 'bronze')
+      // Drawer front panel
+      addBox(g, x1, d2 - ft, x2, d2, z1, z2, frontMat, { round: 2 })
+      // Slim pull bar near top of front face
+      const hw = Math.min(86, w * 0.42)
+      const hx1 = (x1 + x2 - hw) / 2
+      addBox(g, hx1, d2, hx1 + hw, d2 + 7, z2 - 28, z2 - 19, handleMat, { round: 2 })
+      // Shallow inner drawer box (bottom, back, left, right)
+      const ix1 = x1 + 4, ix2 = x2 - 4, iz1 = z1 + 6, iz2 = z2 - 22
+      addBox(g, ix1, d1, ix2, d2 - ft, iz1, iz1 + wt, boxMat)
+      addBox(g, ix1, d1, ix2, d1 + wt, iz1 + wt, iz2, boxMat)
+      addBox(g, ix1, d1 + wt, ix1 + wt, d2 - ft, iz1 + wt, iz2, boxMat)
+      addBox(g, ix2 - wt, d1 + wt, ix2, d2 - ft, iz1 + wt, iz2, boxMat)
+      // Optional inner organizer dividers & folded socks/underwear items
+      const cols = p.dividers ?? 0
+      if (cols > 1) {
+        const innerW = (ix2 - wt) - (ix1 + wt)
+        const innerD = (d2 - ft) - (d1 + wt)
+        const divH = Math.min(iz2 - 8, iz1 + wt + 75)
+        for (let c = 1; c < cols; c++) {
+          const dx = ix1 + wt + (innerW * c) / cols
+          addBox(g, dx - 3, d1 + wt, dx + 3, d2 - ft, iz1 + wt, divH, boxMat)
+        }
+        const midD = d1 + wt + innerD / 2
+        addBox(g, ix1 + wt, midD - 3, ix2 - wt, midD + 3, iz1 + wt, divH, boxMat)
+        const cellMats = ['bedSheet', 'pillowSand', 'cabCream', 'charcoal']
+        for (let c = 0; c < cols; c++) {
+          for (let r = 0; r < 2; r++) {
+            const cx1 = ix1 + wt + (innerW * c) / cols + 7
+            const cx2 = ix1 + wt + (innerW * (c + 1)) / cols - 7
+            const cd1 = d1 + wt + (innerD * r) / 2 + 8
+            const cd2 = d1 + wt + (innerD * (r + 1)) / 2 - 8
+            addBox(g, cx1, cd1, cx2, cd2, iz1 + wt + 2, divH - 6, getMat(cellMats[(c + r * 2) % cellMats.length]), { round: 8 })
+          }
+        }
+      }
+      const openZ = toM(p.pullD)
+      g.position.z = openZ
+      parent.add(g)
+      drawers.push({ group: g, openZ, closedZ: 0, toggleId: p.toggleId ?? 'cabinets' })
       return
     }
     if (p.type === 'curtain') {
@@ -588,6 +680,7 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
     doors,
     curtains,
     slidingPanels,
+    drawers,
     screens,
     screenOnMat: screenOn,
     tvOffMat: tvOff,

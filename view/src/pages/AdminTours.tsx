@@ -1,3 +1,4 @@
+import RevisionPanel from '../components/tour/RevisionPanel'
 import FinishEditor from '../components/tour/FinishEditor'
 import ZipImportModal from '../components/tour/ZipImportModal'
 import AdminTourAnnotations from '../components/tour/AdminTourAnnotations'
@@ -353,6 +354,7 @@ function TourEditor() {
   const [loading, setLoading] = useState(editId !== null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [updatedDraft, setUpdatedDraft] = useState<TourDetail>()
   const [preview, setPreview] = useState<TourDetail | null>(null)
 
   const applyTour = useCallback((t: TourDetail) => {
@@ -441,6 +443,7 @@ function TourEditor() {
         modelAssetKey: form.modelAssetKey,
         sceneType: form.sceneType,
         sceneConfig: configText,
+        draftKey: tour?.draftKey,
       }
       const r = await request<{ tour: TourDetail }>(tour ? `/admin/tours/${tour.id}` : '/admin/tours', {
         method: tour ? 'PUT' : 'POST',
@@ -485,7 +488,7 @@ function TourEditor() {
   const refreshAssets = async () => {
     if (!tour) return
     const d = await request<{ tour: TourDetail }>(`/admin/tours/${tour.id}`)
-    if (d.ok) setTour((prev) => (prev ? { ...prev, assets: d.data.tour.assets } : d.data.tour))
+    if (d.ok) setTour((prev) => (prev ? { ...prev, draftKey: d.data.tour.draftKey, assets: d.data.tour.assets } : d.data.tour))
   }
 
   if (loading) return <div className="dash-body"><div className="dash-body__inner"><div className="dash-table__empty">加载中…</div></div></div>
@@ -513,6 +516,8 @@ function TourEditor() {
         </div>
         {message && <div className={`dash-tour-msg dash-tour-msg--${message.type}`} role="status">{message.text}</div>}
 
+        {!!tour?.revision && <RevisionPanel key={tour.id} tour={tour} request={request} apply={applyTour}
+          disabled={busy || dirty} preview={setPreview} updated={updatedDraft} />}
         {/* 1. 基础信息 */}
         <form className="dash-panel" onSubmit={onSubmit}>
           <div className="dash-panel__head">
@@ -649,8 +654,10 @@ function TourEditor() {
 
       {preview && (
         <Suspense fallback={<div className="dash-tour-preview-loading">3D 查看器加载中…</div>}>
-          <TourViewer tour={preview} token={token} adminPreview backLabel="关闭预览" onBack={() => setPreview(null)}
-            onCapture={({ state, pos, target }) => {
+          <TourViewer tour={preview} token={token} adminPreview
+            onDraftChange={updated => { if (tour?.id === updated.id) setTour(updated)
+              else setUpdatedDraft(updated) }} backLabel="关闭预览" onBack={() => setPreview(null)}
+            onCapture={preview.id !== tour?.id ? undefined : ({ state, pos, target }) => {
               const next = structuredClone(preview.sceneConfig)
               const pov = next.povs[state.room]?.find(p => p.id === state.povId)
               if (!pov) return

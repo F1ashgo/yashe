@@ -1,4 +1,4 @@
-import type { TourDetail, TourSummary } from '../types/tour'
+import type { TourDetail, TourSummary, TourSceneConfig } from '../types/tour'
 import { buildUnit13PlanATemplate, buildUnit13PlanBTemplate } from './unit13Template.ts'
 
 // Exact stock configurations from 559e5d9 and d713010. Never identify a
@@ -21,7 +21,11 @@ export async function prepareMemberTour(tour: TourDetail) {
   const plan = originals.get(Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join(''))
   if (!plan) return { tour }
 
-  const sceneConfig = plan === 'A' ? buildUnit13PlanATemplate() : buildUnit13PlanBTemplate()
+  // Freeze the stock fallback used before the CAD edits for archived legacy designs.
+  // New designs already contain their complete scene and skip this branch.
+  const sceneConfig = tour.revision
+    ? structuredClone((await import('./unit13Legacy.json', { with: { type: 'json' } })).default[plan]) as unknown as TourSceneConfig
+    : plan === 'A' ? buildUnit13PlanATemplate() : buildUnit13PlanBTemplate()
   if (comparisonTourId) sceneConfig.comparisonTourId = comparisonTourId
   if (comparisonTourIds?.length) sceneConfig.comparisonTourIds = comparisonTourIds
   // Old plans may only have a subset of the new reference images.

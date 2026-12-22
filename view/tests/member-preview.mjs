@@ -48,6 +48,7 @@ async function api(req, res) {
   if (path === '/tours/my') return reply(200, { list: tours.map(({ sceneConfig, assets, ...summary }) => summary) })
   for (const tour of tours) {
     if (path === '/tours/' + tour.id) return reply(200, { tour })
+    if (path === '/tours/' + tour.id + '/annotations') return reply(200, { list: [] })
     const asset = tour.assets.find(a => path === '/tours/' + tour.id + '/assets/' + a.assetKey)
     if (asset) {
       res.setHeader('Content-Type', 'image/jpeg')

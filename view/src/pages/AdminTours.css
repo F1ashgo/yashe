@@ -167,3 +167,10 @@
 .dash-share-foot { justify-content: space-between; flex-wrap: wrap; }
 .dash-share-foot__left, .dash-share-foot__right { display: flex; gap: 8px; align-items: center; }
 .dash-tour-btn.is-danger:hover:not(:disabled) { border-color: #c44; color: #c44; }
+.revision-panel { padding: 18px 22px; margin-bottom: 20px; }
+.revision-panel fieldset { border: 0; padding: 0; display: grid; gap: 12px; min-width: 0; }
+.revision-panel div, .revision-panel label { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.revision-panel p, .revision-panel details { font-size: 13px; margin-block: 8px; }
+.revision-panel input, .revision-panel select { padding: 8px; border: 1px solid #98866e66; border-radius: 6px; max-width: 100%; }
+.revision-panel input:not([type]) { width: 310px; }
+.revision-panel summary { cursor:pointer; margin-bottom:8px; }

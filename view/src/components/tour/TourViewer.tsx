@@ -4,7 +4,8 @@ import { API_BASE_URL } from '../../config/api'
 import type { LightingMode, SceneType, TourAnnotation, TourDetail, Vec3 } from '../../types/tour'
 import { createTourAssetLoader, TourAuthExpiredError, type TourAssetLoader } from '../../utils/tourAssets'
 import { collectImageAssetKeys } from '../../utils/validateTourConfig'
-import { AnnotationDraftModal, AnnotationDrawer } from './AnnotationOverlay'
+import { type PendingNote, AnnotationDraftModal, AnnotationDrawer } from './AnnotationOverlay'
+import { prepareMemberTour } from '../../utils/memberTour'
 import VirtualJoystick from './VirtualJoystick'
 import { isWebGLAvailable, TourEngine, type EngineState, type ViewSnapshot } from './engine/TourEngine'
 import { resolveRoomPhoto } from './photoResolver'
@@ -37,6 +38,7 @@ export interface TourViewerProps {
   shareToken?: string
   /** 公开分享模式下是否允许访客提交新批注（默认 true） */
   allowComments?: boolean
+  onDraftChange?: (t: TourDetail) => void
 }
 
 type Phase =
@@ -69,7 +71,53 @@ function useIsMobileViewer() {
   return mobile
 }
 
-function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture, initialAnnotationId, shareToken, allowComments = true }: TourViewerProps) {
+function TourViewer(props: TourViewerProps) {
+  const [selection, setSelection] = useState<{ tour: TourDetail; view: ViewSnapshot; focus?: number; pending?: PendingNote }>()
+  const [error, setError] = useState('')
+  const seq = useRef(0)
+  const active = selection?.tour ?? props.tour
+  const changeVersion = async (revision: number, view: ViewSnapshot, focus?: number, pending?: PendingNote) => {
+    const request = ++seq.current
+    const path = props.shareToken
+      ? `share/tours/${encodeURIComponent(props.shareToken)}/plans/${active.id}`
+      : `tours/${active.id}`
+    try {
+      setError('')
+      const res = await fetch(`${API_BASE_URL}/${path}/versions/${revision}`, {
+        headers: props.shareToken ? {} : { Authorization: 'Bearer ' + props.token },
+      })
+      if (res.status === 401 && props.onAuthExpired) return props.onAuthExpired()
+      if (!res.ok) throw Error()
+      const data = (await res.json()).data.tour as TourDetail
+      if (data.id !== active.id || data.revision !== revision) throw Error()
+      if (pending && data.versions?.[0] && data.versions[0].number > revision) {
+        if (request === seq.current) await changeVersion(data.versions[0].number, view, undefined, pending)
+        return
+      }
+      const { tour } = await prepareMemberTour(data)
+      if (request === seq.current) setSelection({ tour, view, focus, pending })
+    } catch {
+      if (request === seq.current) setError('版本加载失败，请检查访问权限或重试')
+    }
+  }
+  return <>
+    <VersionScene {...props} pending={selection?.pending} key={active.id + '-' + active.revision} tour={active}
+      initialView={selection?.view ?? props.initialView} initialAnnotationId={selection?.focus ?? props.initialAnnotationId}
+      changeVersion={changeVersion} />
+    {error && <button className="tv-warning tv-glass" onClick={() => setError('')}>{error} ×</button>}
+  </>
+}
+
+function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBack, backLabel, onAuthExpired, adminPreview, initialView, onCompare, compareLabel, planOptions, onSelectPlan, onCapture, initialAnnotationId, shareToken, allowComments = true }: TourViewerProps & {
+  pending?: PendingNote
+  changeVersion: (n: number, view: ViewSnapshot, focus?: number, pending?: PendingNote) => void
+}) {
+  const revision = tour.revision || 1
+  const latest = tour.versions?.[0]?.number ?? revision
+  const displayed = adminPreview && tour.revision ? revision + 1 : revision
+  const [moving, setMoving] = useState<number>()
+  const [notice, setNotice] = useState('')
+  allowComments = allowComments && revision === latest
   const canCreateAnnotation = !adminPreview && allowComments
   const isMobile = useIsMobileViewer()
   const [clean, setClean] = useState(false)
@@ -90,10 +138,11 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   const [lightbox, setLightbox] = useState<string | null>(null)
   const [missingNodes, setMissingNodes] = useState<string[]>([])
   const [annotations, setAnnotations] = useState<TourAnnotation[]>([])
-  const [annMode, setAnnMode] = useState(false)
+  const [retryNote, setRetryNote] = useState(pending)
+  const [annMode, setAnnMode] = useState(!!pending)
   const [annDrawerOpen, setAnnDrawerOpen] = useState(false)
   const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null)
-  const [showResolvedPins, setShowResolvedPins] = useState(true)
+  const [showResolvedPins, setShowResolvedPins] = useState(false)
   const [annDraft, setAnnDraft] = useState<{ pos: Vec3; view: ViewSnapshot } | null>(null)
   const initialAnnHandled = useRef(false)
   const lightboxOpenRef = useRef(false)
@@ -120,7 +169,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
       return
     }
     let cancelled = false
-    const loader = createTourAssetLoader(tour.id, token, shareToken)
+    const loader = createTourAssetLoader(tour.id, token, shareToken, adminPreview ? undefined : tour.revision)
     loaderRef.current = loader
     const imageKeys = collectImageAssetKeys(config)
     setPhase({ kind: 'loading' })
@@ -143,7 +192,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
           engine.dispose()
           return
         }
-        if (initialView) engine.restoreView(initialView)
+        if (initialView && engine.restoreView(initialView) === false) setNotice('原位置受阻，已改用可用视角')
         engineRef.current = engine
         setUi(engine.getState())
         setMissingNodes([...engine.missingNodes])
@@ -211,26 +260,46 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
         if (!res.ok) return
         const json = await res.json()
         if (!controller.signal.aborted && Array.isArray(json.data?.list)) {
-          setAnnotations(json.data.list as TourAnnotation[])
+          setAnnotations((json.data.list as TourAnnotation[]).filter(a => (a.originRevision ?? 1) <= displayed))
         }
       })
       .catch(() => {})
     return () => controller.abort()
-  }, [tour.id, token, shareToken])
+  }, [tour.id, token, shareToken, displayed])
 
   // 同步批注模式到引擎
   useEffect(() => {
     const engine = engineRef.current
     if (phase.kind !== 'ready' || !engine) return
     engine.setAnnotationMode(annMode && !annDraft, (hit) => {
+      if (adminPreview && moving) {
+        setAnnMode(false)
+        void fetch(`${API_BASE_URL}/admin/tours/${tour.id}/pins/${moving}`, {
+          method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ base: revision, pos: hit.pos }),
+        }).then(async res => {
+          if (!res.ok) throw Error()
+          onDraftChange?.((await res.json()).data.tour)
+          setAnnotations(prev => prev.map(a => a.id === moving
+            ? { ...a, placements: { ...a.placements, [displayed]: hit.pos } } : a))
+          setNotice('已更新草稿中的批注位置')
+        }).catch(() => setNotice('定位失败，请刷新草稿'))
+        return
+      }
       setAnnDraft(hit)
     })
     return () => engine.setAnnotationMode(false)
-  }, [phase.kind, annMode, annDraft])
+  }, [phase.kind, annMode, annDraft, moving, adminPreview, displayed, revision, onDraftChange, token, tour.id])
+
+  const located = useMemo(() => annotations.map(a => {
+    if ((a.originRevision ?? 1) === displayed) return a
+    const pos = a.placements?.[displayed]
+    return pos ? { ...a, pos, cameraTarget: pos } : { ...a, unplaced: true }
+  }), [annotations, displayed])
 
   const visiblePins = useMemo(
-    () => annotations.filter((a) => showResolvedPins || a.status !== 'resolved' || a.id === selectedAnnId),
-    [annotations, showResolvedPins, selectedAnnId],
+    () => located.filter(a => !a.unplaced && (showResolvedPins || a.status !== 'resolved' || a.id === selectedAnnId)),
+    [located, showResolvedPins, selectedAnnId],
   )
 
   // 同步 3D 批注 Pin 到引擎投影
@@ -244,6 +313,7 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
     setSelectedAnnId(ann.id)
     setGalleryOpen(false)
     setAnnDrawerOpen(true)
+    if (ann.unplaced) return
     engineRef.current?.flyToAnnotation(ann.cameraPos, ann.cameraTarget, {
       isBird: ann.isBird,
       lighting: ann.lighting,
@@ -255,11 +325,11 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
   // 后台「在 3D 中定位」自动飞到指定批注
   useEffect(() => {
     if (!initialAnnotationId || initialAnnHandled.current || phase.kind !== 'ready') return
-    const target = annotations.find((a) => a.id === initialAnnotationId)
+    const target = located.find((a) => a.id === initialAnnotationId)
     if (!target) return
     initialAnnHandled.current = true
     focusAnnotation(target)
-  }, [initialAnnotationId, phase.kind, annotations, focusAnnotation])
+  }, [initialAnnotationId, phase.kind, located, focusAnnotation])
 
   // 锁定页面滚动 + Esc 关闭浮层
   useEffect(() => {
@@ -380,21 +450,34 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
 
           {annMode && !annDraft && (
             <div className="tv-ann-banner tv-glass">
-              <MapPin size={14} /> 点击 3D 模型任意位置添加批注（按 Esc 退出）
+              <MapPin size={14} /> {adminPreview ? '点击新位置以移动草稿批注' : '点击 3D 模型任意位置添加批注'}（按 Esc 退出）
               <button type="button" onClick={() => setAnnMode(false)}>退出</button>
             </div>
           )}
           {ui.pointerLocked && <div className="tv-crosshair" />}
 
+          {notice && <button className="tv-warning tv-glass" onClick={() => setNotice('')}>{notice} ×</button>}
           {/* 顶栏 */}
           <div className="tv-topbar">
             <div className="tv-brand tv-glass">
               <button type="button" className="tv-back" onClick={onBack}>← {isMobile ? '返回' : backLabel}</button>
+              {!adminPreview && !!tour.versions?.length && (
+                <label className="tv-version">
+                  V{revision} {revision === latest ? '最新' : '只读'} ▾
+                  <select aria-label="版本历史" value={revision}
+                  title={tour.versions.find(v => v.number === revision)?.summary}
+                  onChange={e => changeVersion(Number(e.target.value), engine.captureView())}>
+                  {tour.versions.map(v => <option key={v.number} value={v.number}>
+                    V{v.number} {v.number === latest ? '最新' : '只读'} · {v.publishedAt.slice(0,10)} · {v.summary}
+                  </option>)}
+                </select>
+                </label>
+              )}
               {tour.badge && <div className="tv-brand__badge">{tour.badge}</div>}
               <div className="tv-brand__text">
                 <div className="tv-brand__title">
                   <span className="tv-brand__title-text">{tour.title}</span>
-                  {adminPreview && tour.status !== 1 && <span className="tv-draft">草稿预览</span>}
+                  {adminPreview && <span className="tv-draft">草稿预览</span>}
                 </div>
                 <div className="tv-brand__sub">{tour.subtitle}</div>
               </div>
@@ -667,7 +750,12 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
               shareToken={shareToken}
               guestMode={Boolean(shareToken)}
               allowComments={allowComments}
-              annotations={annotations}
+              revision={revision} latest={latest}
+              onVersion={(rev, ann) => changeVersion(rev,engine.captureView(),ann.id)}
+              onReposition={adminPreview && tour.revision ? ann => {
+                setMoving(ann.id); setAnnDrawerOpen(false); setAnnMode(true)
+              } : undefined}
+              annotations={located}
               selectedId={selectedAnnId}
               showResolved={showResolvedPins}
               adminPreview={adminPreview}
@@ -685,13 +773,16 @@ function TourViewer({ tour, token, onBack, backLabel, onAuthExpired, adminPrevie
 
           {/* 新建批注弹窗 */}
           {annDraft && (
-            <AnnotationDraftModal
+            <AnnotationDraftModal revision={revision}
               tourId={tour.id}
               token={token}
               shareToken={shareToken}
               draft={annDraft}
-              onCancel={() => setAnnDraft(null)}
+              pending={retryNote}
+              onRetry={note => changeVersion(revision, engine.captureView(), undefined, note)}
+              onCancel={() => { setRetryNote(undefined); setAnnDraft(null) }}
               onCreated={(created) => {
+                setRetryNote(undefined)
                 setAnnotations((prev) => [...prev, created])
                 setAnnDraft(null)
                 setAnnMode(false)

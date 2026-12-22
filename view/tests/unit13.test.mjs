@@ -171,3 +171,42 @@ test('multi-plan comparisonTourIds resolves 3+ sibling plans and validates custo
   const siblings = await comparisonsFor(makeTour(1, 'A'), undefined, async () => [], async id => byId.get(id))
   assert.deepEqual(siblings.map(t => t.id), [2, 3])
 })
+
+test('Plan A keeps Unit 13 wall spans and CAD window openings in millimetres', () => {
+  const { geometry } = buildUnit13PlanATemplate()
+  assert.equal(geometry.units, 'mm')
+  const windows = geometry.shared.filter(p => p.type === 'window')
+  assert.deepEqual(windows.map(w => w.bounds), [
+    [-1341,1650,-590,1830], [-250,2802,0,3205], [-250,4037,0,4740],
+    [204,6315,2000,6465], [2638,5415,4787,5565],
+  ])
+  for (const { bounds: [x1,d1,x2,d2], orient } of windows) {
+    const ends = geometry.shared.filter(p => p.type === 'box' && p.mat === 'wallCream')
+    if (orient === 'H') {
+      assert.ok(ends.some(({ bounds: b }) => b[2] === x1 && b[1] === d1))
+      assert.ok(ends.some(({ bounds: b }) => b[0] === x2 && b[1] <= d1 && b[3] >= d2))
+    } else {
+      assert.ok(ends.some(({ bounds: b }) => b[3] === d1 && b[0] === x1))
+      assert.ok(ends.some(({ bounds: b }) => b[1] === d2 && b[0] === x1))
+    }
+  }
+})
+
+test('Plan A door openings, swing direction and cabinet clearances', () => {
+  const { geometry, walkableZones } = buildUnit13PlanATemplate()
+  const boxes = geometry.shared.filter(p => p.type === 'box')
+  const openings = boxes.filter(p => p.mat === 'wallCream' && p.bounds[4] === 2100)
+  assert.deepEqual(openings.slice(0,2).map(p => p.bounds.slice(0,4)), [
+    [1575,-250,2545,0], [1126,1650,2000,1735],
+  ])
+  const [entry,bath] = geometry.shared.filter(p => p.type === 'door')
+  assert.deepEqual([entry.openAngle,bath.openAngle], [-90,270])
+  const cabinet = boxes.find(p => p.mat === 'cabCream' && p.bounds[4] === 150 && p.bounds[1] === 0)
+  assert.equal(cabinet.bounds[0] - openings[0].bounds[2],75)
+  assert.equal(cabinet.bounds[2] - cabinet.bounds[0],1100)
+  const vanity = boxes.filter(p => p.povId === 'bath_vanity')
+  const front = Math.min(...vanity.map(p => p.bounds[1]))
+  assert.ok(bath.hd + Math.hypot(bath.width, bath.thick / 2) < front)
+  const passage = walkableZones.find(p => p.zMin < 1.65 && p.zMax > 1.735 && p.xMax < 2)
+  assert.ok(passage.xMin * 1000 > 1126 && passage.xMax * 1000 < bath.hx - 35)
+})

@@ -20,7 +20,7 @@ public class TourConfigValidator {
     private static final Set<String> LIGHTING = Set.of("day", "dusk", "night");
     private static final Set<String> UNITS = Set.of("mm", "m");
     private static final Set<String> PRIMITIVE_TYPES = Set.of(
-        "box", "cyl", "window", "door", "curtain", "slidingPanel", "screen"
+        "box", "cyl", "window", "door", "drawer", "curtain", "slidingPanel", "screen"
     );
     public static final Set<String> BUILTIN_FURNISHING_MODELS = Set.of("sofa", "chair", "single", "double");
     private static final java.util.regex.Pattern ASSET_KEY = java.util.regex.Pattern.compile("^[A-Za-z0-9._-]{1,120}$");

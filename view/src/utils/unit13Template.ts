@@ -1,4 +1,4 @@
-import type { TourPrimitive, TourSceneConfig } from '../types/tour'
+import type { TourPov, TourPrimitive, TourSceneConfig } from '../types/tour'
 
 const CEIL_H = 2700
 
@@ -26,6 +26,17 @@ const curtain = (x1: number, x2: number, d: number, z1: number, z2: number, wave
  */
 function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
   const isB = variant === 'B'
+  // Plan A: Unit 13 CAD openings, in mm from the west bedroom wall and entry wall.
+  // Plan B keeps its original joinery and openings.
+  const [entryL, entryR] = isB ? [1425, 2325] : [1575, 2545]
+  const [bathL, bathR] = isB ? [1280, 1950] : [1126, 2000]
+  const [kitchenL, kitchenR] = isB ? [-1200, -650] : [-1341, -590]
+  const [bathStart, bathEnd] = isB ? [2450, 3100] : [2802, 3205]
+  const [deskStart, deskEnd] = isB ? [4150, 4800] : [4037, 4740]
+  const [bedL, bedR] = isB ? [350, 1650] : [204, 2000]
+  const [livingL, livingR] = isB ? [2300, 4850] : [2638, 4787]
+  const shoeL = entryR + 75
+  const shoeR = shoeL + 1100
   const sofaCenter = (4100 + 5250) / 2 // clear span between the door and window trims, mm
   const focus = isB ? 'guest_bed' : 'living_sofa'
   // Repeated joinery details. All dimensions in millimetres.
@@ -47,47 +58,60 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
 
     // Structural & exterior walls + windows
     { ...box(-1475, -250, 690, -25, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
-    { ...box(690, -250, 1425, 0, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
-    { ...box(1425, -250, 2325, 0, 2100, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
-    { ...box(2325, -250, 5150, 0, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
+    { ...box(690, -250, entryL, 0, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
+    { ...box(entryL, -250, entryR, 0, 2100, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
+    { ...box(entryR, -250, 5150, 0, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'north' },
     { ...box(4900, 0, 5150, 5565, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'east' },
     { ...box(-1475, -25, -1375, 1830, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
-    { ...box(-1375, 1650, -1200, 1830, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
-    { ...win(-1200, 1650, -650, 1830, 1050, 2200, 'H'), cutaway: 'south' },
-    { ...box(-650, 1650, 0, 1830, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
+    { ...box(-1375, 1650, kitchenL, 1830, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
+    { ...win(kitchenL, 1650, kitchenR, 1830, 1050, 2200, 'H'), cutaway: 'south' },
+    { ...box(kitchenR, 1650, 0, 1830, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
     { ...box(-250, 1830, 0, 2125, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
-    { ...box(-250, 2125, 0, 2450, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
+    { ...box(-250, 2125, 0, bathStart, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
     { ...box(0, 2125, 80, 2450, 0, CEIL_H, 'microcement', { cutTop: true }), cutaway: 'west' },
     { ...box(80, 2160, 102, 2410, 2120, 2370, 'charcoal'), cutaway: 'west' },
     ...[2145, 2177, 2209, 2241, 2273, 2305, 2337].map((fz) => box(98, 2180, 107, 2390, fz, fz + 11, 'cabCream', { castShadow: false })),
-    { ...win(-250, 2450, 0, 3100, 1200, 2200, 'V'), cutaway: 'west' },
-    { ...box(-250, 3100, 0, 4150, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
-    { ...win(-250, 4150, 0, 4800, 800, 2200, 'V'), cutaway: 'west' },
-    { ...box(-250, 4800, 0, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
-    { ...box(0, 6315, 350, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
-    { ...win(350, 6315, 1650, 6465, 600, 2200, 'H'), cutaway: 'south' },
-    { ...box(1650, 6315, 2000, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
+    { ...win(-250, bathStart, 0, bathEnd, 1200, 2200, 'V'), cutaway: 'west' },
+    { ...box(-250, bathEnd, 0, deskStart, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
+    { ...win(-250, deskStart, 0, deskEnd, 800, 2200, 'V'), cutaway: 'west' },
+    { ...box(-250, deskEnd, 0, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'west' },
+    { ...box(0, 6315, bedL, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
+    { ...win(bedL, 6315, bedR, 6465, 600, 2200, 'H'), cutaway: 'south' },
+    ...(bedR < 2000 ? [{ ...box(bedR, 6315, 2000, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' as const }] : []),
     { ...box(2000, 5415, 2210, 6465, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'east' },
-    { ...box(2210, 5415, 2300, 5565, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
-    { ...win(2300, 5415, 4850, 5565, 500, 2300, 'H'), cutaway: 'south' },
-    { ...box(4850, 5415, 4900, 5565, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
+    { ...box(2210, 5415, livingL, 5565, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
+    { ...win(livingL, 5415, livingR, 5565, 500, 2300, 'H'), cutaway: 'south' },
+    { ...box(livingR, 5415, 4900, 5565, 0, CEIL_H, 'wallCream', { cutTop: true }), cutaway: 'south' },
 
     // Partition walls (85 mm)
     box(690, -25, 775, 600, 0, CEIL_H, 'wallCream', { cutTop: true }),
-    box(0, 1650, 1280, 1735, 0, CEIL_H, 'wallCream', { cutTop: true }),
-    box(1280, 1650, 1950, 1735, 2100, CEIL_H, 'wallCream', { cutTop: true }),
-    box(1950, 1650, 2085, 1735, 0, CEIL_H, 'wallCream', { cutTop: true }),
+    box(0, 1650, bathL, 1735, 0, CEIL_H, 'wallCream', { cutTop: true }),
+    box(bathL, 1650, bathR, 1735, 2100, CEIL_H, 'wallCream', { cutTop: true }),
+    box(bathR, 1650, 2085, 1735, 0, CEIL_H, 'wallCream', { cutTop: true }),
     box(2000, 1735, 2085, 3205, 0, CEIL_H, 'wallCream', { cutTop: true }),
     box(0, 3205, 2085, 3290, 0, CEIL_H, 'wallCream', { cutTop: true }),
     box(2000, 3290, 2085, 4090, 2100, CEIL_H, 'wallCream', { cutTop: true }),
     box(2000, 4090, 2085, 5415, 0, CEIL_H, 'wallCream', { cutTop: true }),
 
     // Doors
-    door(1425, 0, 880, 45, 2080, 0, -42, 'walnut'),
-    door(1950, 1735, 650, 40, 2080, 180, 132, 'doorWhite'),
-    box(1272, 1645, 1300, 1740, 0, 2115, 'blackGold'),
-    box(1930, 1645, 1958, 1740, 0, 2115, 'blackGold'),
-    box(1272, 1645, 1958, 1740, 2088, 2118, 'blackGold'),
+    ...(isB ? [
+      door(1425, 0, 880, 45, 2080, 0, -42, 'walnut'),
+      door(1950, 1735, 650, 40, 2080, 180, 132, 'doorWhite'),
+      box(1272, 1645, 1300, 1740, 0, 2115, 'blackGold'),
+      box(1930, 1645, 1958, 1740, 0, 2115, 'blackGold'),
+      box(1272, 1645, 1958, 1740, 2088, 2118, 'blackGold'),
+    ] : [
+      // Leaves sit on the room side of the stops. Positive depth points into the flat.
+      door(entryL + 48, -22, 899, 48, 2080, 0, -90, 'walnut'),
+      box(entryL, -145, entryL + 48, -48, 0, 2100, 'walnut'),
+      box(entryR - 36, -145, entryR, -48, 0, 2100, 'walnut'),
+      box(entryL + 48, -145, entryR - 36, -48, 2082, 2100, 'walnut'),
+      // Keep the handle clear of the 7 mm wall finish at full opening.
+      door(bathR - 44, 1761, 899, 48, 2080, 180, 270, 'doorWhite'),
+      box(bathL - 10, 1645, bathL + 20, 1735, 0, 2100, 'blackGold'),
+      box(bathR - 20, 1645, bathR + 8, 1735, 0, 2100, 'blackGold'),
+      box(bathL + 20, 1645, bathR - 20, 1735, 2080, 2100, 'blackGold'),
+    ]),
     door(2000, 3290, 780, 40, 2080, -90, -142, 'cabCream'),
 
     // Open Kitchen
@@ -128,7 +152,7 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
     box(110, -25, 690, 555, 1850, CEIL_H, 'doorWhite', { round: 4 }),
 
     // Bathroom
-    box(0, 1735, 1280, 1742, 0, 2690, 'microcement'),
+    box(0, 1735, bathL, 1742, 0, 2690, 'microcement'),
     box(1993, 1735, 2000, 3205, 0, 2690, 'microcement'),
     box(0, 3198, 2000, 3205, 0, 2690, 'microcement'),
     box(0, 1735, 7, 2125, 0, 2690, 'microcement'),
@@ -206,9 +230,9 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
     box(775, 0, 1425, 25, 680, 2120, 'walnut'),
     box(775, 575, 1425, 600, 680, 2120, 'cabCream'),
     box(775, 0, 1425, 600, 2120, CEIL_H, 'cabCream', { round: 4 }),
-    box(2400, 0, 3500, 350, 150, CEIL_H, 'cabCream', { round: 4 }),
-    box(2415, 20, 3485, 60, 130, 150, 'ledWarm', { castShadow: false }),
-    box(3500, 0, 4900, 350, 0, CEIL_H, 'walnut', { round: 4 }),
+    box(shoeL, 0, shoeR, 350, 150, CEIL_H, 'cabCream', { round: 4 }),
+    box(shoeL + 15, 20, shoeR - 15, 60, 130, 150, 'ledWarm', { castShadow: false }),
+    box(shoeR, 0, 4900, 350, 0, CEIL_H, 'walnut', { round: 4 }),
     box(4550, 350, 4900, 2250, 0, 880, 'cabCream', { round: 4 }),
     box(4548, 350, 4900, 2250, 880, 905, 'charcoal'),
     box(4840, 350, 4900, 2250, 905, 1580, 'walnut'),
@@ -218,8 +242,8 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
     ...[825, 1300, 1775].flatMap(d => [
       box(4548, d, 4551, d + 4, 4, 880, 'joint'), box(4548, d, 4551, d + 4, 1580, 2699, 'joint'),
     ]),
-    ...[2766, 3133, 3500, 4200].map(x => box(x, 349, x + 4, 352, 151, 2698, 'joint')),
-    box(2400, 349, 4900, 352, 909, 914, 'joint'),
+    ...[shoeL + 366, shoeL + 733, shoeR, (shoeR + 4900) / 2].map(x => box(x, 349, x + 4, 352, 151, 2698, 'joint')),
+    box(shoeL, 349, 4900, 352, 909, 914, 'joint'),
     box(4560, 380, 4840, 2220, 1340, 1580, 'smokedGlass', { round: 2 }),
     box(4550, 350, 4900, 2250, 1580, CEIL_H, 'cabCream', { round: 4 }),
     box(4615, 860, 4815, 1100, 905, 1210, 'charcoal', { round: 8, povId: 'dining_seat' }),
@@ -290,6 +314,14 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
   ]
 
   const ceiling: TourPrimitive[] = [
+    // Indoor views only. Neutral corridor scenery outside the measured apartment.
+    ...(isB ? [] : [
+      box(-1500, -1850, 5300, -250, -100, 0, 'microcement'),
+      box(-1500, -1900, 5300, -1850, 0, CEIL_H, 'wallCream'),
+      box(-1500, -1850, 5300, -1835, 0, 105, 'charcoal'),
+      box(-1500, -1850, 5300, -1835, 940, 970, 'walnut'),
+      box(-1500, -1850, 5300, -250, CEIL_H, CEIL_H + 80, 'ceiling'),
+    ]),
     ...[[3880, 1050], [2880, 1230], [3850, 3060], [2800, 3050], [3650, 4590], [1120, 4520], [-360, 840], [1210, 2210]].flatMap(([x, d]) => [
       cyl(x, d, 2688, 2700, 49, 'charcoal', { castShadow: false }),
       cyl(x, d, 2686, 2689, 38, 'ledWarm', { castShadow: false }),
@@ -368,8 +400,12 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
         { id: 'bird_nw', name: '西北反鸟瞰视角', tag: '全景', pos: [-3.4, 9.6, -4.6], target: [1.95, 0.5, 3.3], isBird: true, desc: '全屋西北鸟瞰视角' },
       ],
       entry: [
-        { id: 'entry_pov', name: '玄关望向客餐厅', tag: '站姿 1.48m', pos: [2.48, 1.48, 0.42], target: [4.12, 1.22, 4.82], desc: '入户第一视角' },
+        { id: 'entry_pov', name: '玄关望向客餐厅', tag: '站姿 1.48m', pos: [isB ? 2.48 : 2.06, 1.48, 0.42], target: [4.12, 1.22, 4.82], desc: '入户第一视角' },
         { id: 'entry_kit', name: '玄关回望开放式厨房', tag: 'Walk 1.65m', pos: [1.65, 1.65, 1.15], target: [-0.45, 1.25, 0.75], desc: '玄关看厨房视角' },
+        ...(isB ? [] : [
+          { id: 'entry_return', name: '回望入户门与鞋柜', tag: '站姿 1.55m', pos: [2.65, 1.55, 1.94], target: [2.22, 1.12, 0], desc: '门框与鞋柜的相对位置' },
+          { id: 'entry_bath', name: '玄关望向浴室门', tag: '站姿 1.55m', pos: [2.13, 1.55, 0.35], target: [1.56, 1.18, 1.72], desc: '浴室门向内开启' },
+        ] satisfies TourPov[]),
       ],
       living: isB ? [
         { id: focus, name: '次卧入口看单人床', tag: '站姿 1.55m', pos: [2.46, 1.55, 4.36], target: [4.12, 0.84, 4.78], desc: '移门内看床头收纳与南窗' },
@@ -402,7 +438,7 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
       ],
     },
     hotspots: [
-      { povId: 'entry_pov', label: '🚪 入户大门 Walk', pos: [1.85, 1.3, 0.35] },
+      { povId: 'entry_pov', label: '🚪 入户大门 Walk', pos: [isB ? 1.85 : 2.06, 1.3, 0.35] },
       { povId: focus, label: isB ? '次卧单人床' : '坐沙发看电视', pos: isB ? [3.76, 0.9, 4.74] : [2.55, 0.95, sofaCenter / 1000] },
       { povId: 'dining_seat', label: '🍽️ 餐桌入座', pos: [3.85, 0.95, 1.35] },
       { povId: 'kitchen_cook', label: '🍳 厨房下厨', pos: [-0.85, 1.1, 0.85] },
@@ -419,7 +455,7 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
       { xMin: 0.2, xMax: 1.8, zMin: 3.49, zMax: 6.115 },
       { xMin: 1.75, xMax: 2.35, zMin: 3.38, zMax: 4.0 },
       { xMin: 0.2, xMax: 1.8, zMin: 1.935, zMax: 3.005 },
-      { xMin: 1.35, xMax: 1.88, zMin: 1.45, zMax: 1.95 },
+      { xMin: isB ? 1.35 : 1.26, xMax: isB ? 1.88 : 1.82, zMin: 1.45, zMax: 1.95 },
     ],
     roomPhotos: isB
       ? [
@@ -514,7 +550,7 @@ function buildUnit13Base(variant: 'A' | 'B'): TourSceneConfig {
     minimap: {
       bounds: { xMin: -1.45, xMax: 5.15, zMin: -0.25, zMax: 6.465 },
       rooms: [
-        { room: 'kitchen', label: '厨房', x: -1.375, z: 0, w: 2.065, d: 1.65, color: '#2e3a3d' },
+        { room: 'kitchen', label: '厨房', x: -1.375, z: isB ? 0 : -0.025, w: 2.065, d: isB ? 1.65 : 1.675, color: '#2e3a3d' },
         { room: 'bath', label: '浴室', x: 0, z: 1.735, w: 2.0, d: 1.47, color: '#333b3f' },
         { room: 'bedroom', label: '主卧', x: 0, z: 3.29, w: 2.0, d: 3.025, color: '#3d3730' },
         { room: 'entry', label: '玄关', x: 0.775, z: 0, w: 2.025, d: 1.65, color: '#393530' },

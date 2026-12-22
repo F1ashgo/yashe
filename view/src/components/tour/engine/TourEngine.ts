@@ -353,8 +353,15 @@ export class TourEngine {
   restoreView({ pos, target, state }: ViewSnapshot) {
     const match = this.povById.get(state.povId) ?? [...this.povById.values()].find(p =>
       p.room === state.room && !!p.isBird === state.isBird)
-    if (!match || !!match.isBird !== state.isBird) return
+    if (!match || !!match.isBird !== state.isBird) return false
     this.goToPov(match.id)
+    if (!state.isBird && this.config.geometry?.shared.some(p => {
+      if (p.type !== 'box' || p.mat !== 'wallCream') return false
+      const k = this.config.geometry?.units === 'mm' ? 1000 : 1
+      const [x,d,x2,d2,z,z2] = p.bounds
+      return x <= pos[0]*k && pos[0]*k <= x2 && d <= pos[2]*k && pos[2]*k <= d2 &&
+        z <= pos[1]*k && pos[1]*k <= z2
+    })) return false
     this.camAnim = null
     this.camera.position.fromArray(pos)
     this.controls.target.fromArray(target)
@@ -853,7 +860,8 @@ export class TourEngine {
         const nextZ = pos.z + this.walkVel.z * dt
         if (this.isWalkable(nextX, pos.z)) pos.x = nextX
         if (this.isWalkable(pos.x, nextZ)) pos.z = nextZ
-        pos.y = THREE.MathUtils.clamp(pos.y + this.walkVel.y * dt, this.bounds.min.y + 0.55, this.bounds.min.y + 2.35)
+        const maxCamY = Math.max(this.bounds.min.y + 2.35, this.bounds.max.y - 0.20)
+        pos.y = THREE.MathUtils.clamp(pos.y + this.walkVel.y * dt, Math.max(0.20, this.bounds.min.y + 0.38), maxCamY)
         this.applyWalkLook()
       }
     } else {
@@ -875,6 +883,10 @@ export class TourEngine {
         const open = this.state.toggles[s.toggleId] ?? true
         s.group.position.x += ((open ? s.openX : s.closedX) - s.group.position.x) * k
       })
+      this.procedural.drawers.forEach((dr) => {
+        const open = this.state.toggles[dr.toggleId] ?? true
+        dr.group.position.z += ((open ? dr.openZ : dr.closedZ) - dr.group.position.z) * k
+      })
     }
 
     if (this.facades.length) {
@@ -885,7 +897,7 @@ export class TourEngine {
     }
     this.procedural?.showerGlass.forEach(({ faceCamera }) => faceCamera(this.camera.position))
     if (this.procedural?.mirrors.length) {
-      let nearest = 2.1
+      let nearest = 5.5
       let active
       for (const surface of this.procedural.mirrors) {
         surface.visible = false

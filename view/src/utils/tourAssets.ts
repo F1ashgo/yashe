@@ -30,11 +30,11 @@ async function fetchAsset(
   assetKey: string,
   token: string,
   signal?: AbortSignal,
-  shareToken?: string,
+  shareToken?: string, revision?: number,
 ): Promise<Blob> {
   const url = shareToken ? sharedTourAssetUrl(shareToken, tourId, assetKey) : tourAssetUrl(tourId, assetKey)
   const headers: Record<string, string> = shareToken ? {} : { Authorization: `Bearer ${token}` }
-  const res = await fetch(url, { headers, signal })
+  const res = await fetch(revision ? url + '?revision=' + revision : url, { headers, signal })
   if (!shareToken && res.status === 401) throw new TourAuthExpiredError()
   if (!res.ok) throw new TourAssetError(res.status, `素材加载失败：${assetKey}`)
   return res.blob()
@@ -44,7 +44,7 @@ async function fetchAsset(
  * 通过鉴权接口（或公开分享 token 接口）加载私有素材，并在会话内缓存为 blob: URL。
  * 卸载时必须调用 revokeAll() 释放内存。
  */
-export function createTourAssetLoader(tourId: number, token: string, shareToken?: string) {
+export function createTourAssetLoader(tourId: number, token: string, shareToken?: string, revision?: number) {
   const urls = new Map<string, string>()
   const pending = new Map<string, Promise<string>>()
   const controller = new AbortController()
@@ -54,7 +54,7 @@ export function createTourAssetLoader(tourId: number, token: string, shareToken?
     if (cached) return Promise.resolve(cached)
     const inFlight = pending.get(assetKey)
     if (inFlight) return inFlight
-    const p = fetchAsset(tourId, assetKey, token, controller.signal, shareToken)
+    const p = fetchAsset(tourId, assetKey, token, controller.signal, shareToken, revision)
       .then((blob) => {
         const url = URL.createObjectURL(blob)
         urls.set(assetKey, url)
@@ -66,7 +66,7 @@ export function createTourAssetLoader(tourId: number, token: string, shareToken?
   }
 
   const getArrayBuffer = async (assetKey: string): Promise<ArrayBuffer> => {
-    const blob = await fetchAsset(tourId, assetKey, token, controller.signal, shareToken)
+    const blob = await fetchAsset(tourId, assetKey, token, controller.signal, shareToken, revision)
     return blob.arrayBuffer()
   }
 

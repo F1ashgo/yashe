@@ -51,17 +51,22 @@ public class PublicTourShareController {
             .put("expiresAt", bundle.expiresAt()));
     }
 
+    @GetMapping("/plans/{planId}/versions/{rev}")
+    public ResponseEntity<ApiResponse> version(@PathVariable String token,@PathVariable Long planId,@PathVariable int rev) {
+        return ResponseEntity.ok(ApiResponse.success("OK").put("tour",shareService.version(token,planId,rev)));
+    }
+
     @GetMapping("/plans/{planId}/assets/{assetKey:.+}")
     public ResponseEntity<Resource> asset(
         @PathVariable String token,
         @PathVariable Long planId,
-        @PathVariable String assetKey
+        @PathVariable String assetKey, @RequestParam(required=false) Integer revision
     ) {
-        StoredAsset asset = shareService.loadSharedAsset(token, planId, assetKey);
+        StoredAsset asset = revision==null ? shareService.loadSharedAsset(token,planId,assetKey) : shareService.versionAsset(token,planId,revision,assetKey);
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(asset.contentType()))
             .contentLength(asset.size())
-            .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+            .cacheControl(CacheControl.noStore().cachePrivate())
             .header("X-Content-Type-Options", "nosniff")
             .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(asset.assetKey()).build().toString())
             .body(new FileSystemResource(asset.path()));
@@ -147,7 +152,7 @@ public class PublicTourShareController {
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(photo.contentType()))
             .contentLength(photo.size())
-            .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+            .cacheControl(CacheControl.noStore().cachePrivate())
             .header("X-Content-Type-Options", "nosniff")
             .body(new FileSystemResource(photo.path()));
     }

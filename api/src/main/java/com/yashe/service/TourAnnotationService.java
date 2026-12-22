@@ -32,6 +32,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 /** 3D 方案客户空间批注与设计师后台审阅服务。 */
 @Service
+@org.springframework.transaction.annotation.Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
 public class TourAnnotationService {
     private static final Logger LOG = LoggerFactory.getLogger(TourAnnotationService.class);
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -44,6 +45,7 @@ public class TourAnnotationService {
     public static final Set<String> STATUSES = Set.of("open", "in_progress", "resolved");
     private static final Set<String> LIGHTING = Set.of("day", "dusk", "night");
 
+    private final TourVersions versions;
     private final TourAnnotationMapper annotationMapper;
     private final InteractiveTourService tourService;
     private final TourFileInspector fileInspector;
@@ -55,6 +57,7 @@ public class TourAnnotationService {
         TourFileInspector fileInspector,
         ObjectMapper objectMapper
     ) {
+        this.versions = tourService.versions();
         this.annotationMapper = annotationMapper;
         this.tourService = tourService;
         this.fileInspector = fileInspector;
@@ -67,7 +70,9 @@ public class TourAnnotationService {
 
     public List<TourAnnotationView> listForTour(Long tourId, AuthenticatedUser principal) {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
-        return listByTourId(tour.getId());
+        return "admin".equalsIgnoreCase(principal.role())
+            ? annotationMapper.findByTourId(tourId).stream().map(a->toView(a,true)).toList()
+            : listByTourId(tour.getId());
     }
 
     List<TourAnnotationView> listByTourId(Long tourId) {
@@ -103,6 +108,7 @@ public class TourAnnotationService {
         if (content == null) throw new TourException(400, "请填写批注内容（最多 1000 字）");
 
         String category = normalizeCategory(req.getCategory());
+        versions.checkWrite(tourId,null,req.getRevision());
         double[] pos = requireVec3(req.getPos(), "标注点坐标");
         double[] camPos = requireVec3(req.getCameraPos(), "镜头位置");
         double[] camTarget = requireVec3(req.getCameraTarget(), "镜头朝向");
@@ -140,6 +146,7 @@ public class TourAnnotationService {
             entity.setGuestEditToken(guestEditToken);
             entity.setStatus("open");
             annotationMapper.insert(entity);
+            versions.db.update("INSERT INTO tour_comment_origins(annotation_id,rev) VALUES(?,?)",entity.getId(),req.getRevision());
             return toView(annotationMapper.findById(entity.getId()));
         } catch (TourException e) {
             deleteQuietly(savedPhoto);
@@ -170,12 +177,13 @@ public class TourAnnotationService {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
         TourAnnotation existing = requireForTour(tour.getId(), annotationId);
         boolean admin = "admin".equalsIgnoreCase(principal.role());
-        if (!admin && !existing.getUserId().equals(principal.userId())) {
+        if (!admin && !principal.userId().equals(existing.getUserId())) {
             throw TourException.notFound();
         }
         if (!admin && !"open".equals(existing.getStatus())) {
             throw new TourException(409, "设计师已开始处理该批注，无法再修改");
         }
+        versions.checkWrite(tourId,annotationId,req.getRevision());
         return applyContentUpdate(tour.getId(), existing, req, photo);
     }
 
@@ -190,6 +198,7 @@ public class TourAnnotationService {
         if (!"open".equals(existing.getStatus())) {
             throw new TourException(409, "设计师已开始处理该批注，无法再修改");
         }
+        versions.checkWrite(tourId,annotationId,req.getRevision());
         return applyContentUpdate(tourId, existing, req, photo);
     }
 
@@ -265,12 +274,13 @@ public class TourAnnotationService {
         InteractiveTour tour = tourService.requireViewable(tourId, principal);
         TourAnnotation existing = requireForTour(tour.getId(), annotationId);
         boolean admin = "admin".equalsIgnoreCase(principal.role());
-        if (!admin && !existing.getUserId().equals(principal.userId())) {
+        if (!admin && !principal.userId().equals(existing.getUserId())) {
             throw TourException.notFound();
         }
         if (!admin && !"open".equals(existing.getStatus())) {
             throw new TourException(409, "设计师已开始处理该批注，无法删除");
         }
+        versions.checkWrite(existing.getTourId(),annotationId,versions.origin(annotationId));
         annotationMapper.deleteById(existing.getId());
         deletePhotoQuietly(existing.getTourId(), existing.getPhotoStoredName());
     }
@@ -280,6 +290,7 @@ public class TourAnnotationService {
         if (!"open".equals(existing.getStatus())) {
             throw new TourException(409, "设计师已开始处理该批注，无法删除");
         }
+        versions.checkWrite(existing.getTourId(),annotationId,versions.origin(annotationId));
         annotationMapper.deleteById(existing.getId());
         deletePhotoQuietly(existing.getTourId(), existing.getPhotoStoredName());
     }
@@ -367,6 +378,9 @@ public class TourAnnotationService {
         existing.setAdminReply(reply);
         existing.setReviewedBy(adminId);
         existing.setReviewedAt(LocalDateTime.now());
+        versions.lock(existing.getTourId());
+        versions.db.update("INSERT INTO tour_review_events(annotation_id,rev,reviewer,status,reply) VALUES(?,?,?,?,?)",
+            annotationId,Math.max(1,versions.latest(existing.getTourId())),adminId,nextStatus,reply);
         annotationMapper.updateReview(existing);
         return toView(annotationMapper.findById(existing.getId()));
     }
@@ -374,6 +388,7 @@ public class TourAnnotationService {
     public void deleteAdmin(Long annotationId) {
         TourAnnotation existing = annotationId == null ? null : annotationMapper.findById(annotationId);
         if (existing == null) throw new TourException(404, "批注不存在");
+        versions.checkWrite(existing.getTourId(),annotationId,versions.origin(annotationId));
         annotationMapper.deleteById(existing.getId());
         deletePhotoQuietly(existing.getTourId(), existing.getPhotoStoredName());
     }
@@ -389,6 +404,10 @@ public class TourAnnotationService {
     }
 
     private TourAnnotationView toView(TourAnnotation a) {
+        return toView(a,false);
+    }
+
+    private TourAnnotationView toView(TourAnnotation a,boolean draft) {
         String displayUser = a.getUserId() == null ? "访客" : a.getUserName();
         return new TourAnnotationView(
             a.getId(),
@@ -413,7 +432,8 @@ public class TourAnnotationService {
             a.getReviewerName(),
             a.getReviewedAt(),
             a.getCreatedAt(),
-            a.getUpdatedAt()
+            a.getUpdatedAt(), versions.origin(a.getId()), versions.placements(a.getTourId(),a.getId(),draft),
+            versions.reviews(a.getId())
         );
     }
 

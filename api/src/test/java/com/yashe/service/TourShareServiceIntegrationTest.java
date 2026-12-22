@@ -139,6 +139,65 @@ class TourShareServiceIntegrationTest {
     }
 
     @Test
+    void onlyAnUnchangedSceneAutomaticallyCarriesOriginalPins() {
+        var link=shareService.upsertShareLink(primaryDraftId,new TourShareLinkRequest(),adminId);
+        var token=link.shareToken();
+        shareService.createGuestAnnotation(token,primaryDraftId,sampleAnnotation("door"),null);
+        var v1=tourService.getAdminDetail(primaryDraftId);
+        tourService.publishVersions(List.of(new InteractiveTourService.Release(primaryDraftId,1,v1.draftKey(),"same")),adminId);
+        assertThat(shareService.version(token,primaryDraftId,1).userEmail()).isNull();
+        assertThat(shareService.listSharedAnnotations(token,primaryDraftId).get(0).placements().get(2)).containsExactly(1,1.2,2);
+        tourService.uploadAsset(primaryDraftId,new MockMultipartFile("file","scene.glb","model/gltf-binary",
+            TourTestFiles.validGlb()),"scene.glb");
+        var v2=tourService.getAdminDetail(primaryDraftId);
+        tourService.publishVersions(List.of(new InteractiveTourService.Release(primaryDraftId,2,v2.draftKey(),"model")),adminId);
+        assertThat(shareService.listSharedAnnotations(token,primaryDraftId).get(0).placements()).doesNotContainKey(3);
+    }
+
+    @Test
+    void publishedVersionsPreserveGuestFeedbackAndPinHistory() {
+        var link=shareService.upsertShareLink(primaryDraftId,new TourShareLinkRequest(),adminId);
+        String token=link.shareToken();
+        var guest=shareService.createGuestAnnotation(token,primaryDraftId,sampleAnnotation("door"),null);
+        Long ann=guest.annotation().id();
+        jdbc.update("DELETE FROM tour_revisions");
+        jdbc.update("DELETE FROM tour_comment_origins");
+        jdbc.update("UPDATE tour_annotations SET admin_reply='Original reply' WHERE id=?",ann);
+        var migration=new TourArchiveMigration(tourService,shareService,jdbc);
+        migration.run(null);
+        migration.run(null);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tour_review_events WHERE annotation_id=?",Integer.class,ann)).isOne();
+        var v1=shareService.getSharedBundle(token).tour();
+        assertThat(v1.revision()).isEqualTo(1);
+        var draft=tourService.place(primaryDraftId,ann,new InteractiveTourService.Pin(1,new double[]{2,1,3}));
+        assertThat(shareService.listSharedAnnotations(token,primaryDraftId).get(0).placements()).isEmpty();
+        var release=new InteractiveTourService.Release(primaryDraftId,1,draft.draftKey(),"Door");
+        tourService.publishVersions(List.of(release),adminId);
+        assertThatThrownBy(()->tourService.publishVersions(List.of(release),adminId)).isInstanceOf(TourException.class);
+        var pinned=shareService.listSharedAnnotations(token,primaryDraftId).get(0);
+        assertThat(pinned.originRevision()).isEqualTo(1);
+        assertThat(pinned.placements().get(2)).containsExactly(2,1,3);
+        assertThat(pinned.pos()).containsExactly(1,1.2,2);
+        assertThatThrownBy(()->shareService.createGuestAnnotation(token,primaryDraftId,sampleAnnotation("stale"),null))
+            .isInstanceOf(TourException.class);
+        assertThatThrownBy(()->shareService.deleteGuestAnnotation(token,primaryDraftId,ann,guest.editToken()))
+            .isInstanceOf(TourException.class);
+        var req=sampleAnnotation("current");
+        req.setRevision(2);
+        var created=shareService.createGuestAnnotation(token,primaryDraftId,req,null);
+        assertThat(created.annotation().originRevision()).isEqualTo(2);
+        assertThat(shareService.version(token,primaryDraftId,1).versions()).hasSize(2);
+        assertThatThrownBy(()->shareService.version(token,unrelatedTourId,1)).isInstanceOf(TourException.class);
+        var key=tourService.getAdminDetail(primaryDraftId).draftKey();
+        var restored=tourService.restore(primaryDraftId,1,new InteractiveTourService.Release(primaryDraftId,2,key,"restore"));
+        tourService.publishVersions(List.of(new InteractiveTourService.Release(primaryDraftId,2,restored.draftKey(),"restore")),adminId);
+        assertThat(shareService.getSharedBundle(token).tour().revision()).isEqualTo(3);
+        assertThat(shareService.listSharedAnnotations(token,primaryDraftId).stream()
+            .filter(a->a.id().equals(ann)).findFirst().orElseThrow().placements().get(3)).containsExactly(1,1.2,2);
+        assertThat(shareService.listSharedAnnotations(token,primaryDraftId)).hasSize(2);
+    }
+
+    @Test
     void shareLinkSupportsDraftSiblingsAssetsAndGuestAnnotations() {
         assertThat(shareService.getShareLink(primaryDraftId)).isNull();
 

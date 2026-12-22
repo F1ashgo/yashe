@@ -20,5 +20,8 @@ public record TourDetailView(
     JsonNode sceneConfig,
     List<TourAssetView> assets,
     LocalDateTime createdAt,
-    LocalDateTime updatedAt
-) {}
+    LocalDateTime updatedAt,
+    int revision, List<Version> versions, String draftKey
+) {
+    public record Version(int number, String summary, LocalDateTime publishedAt) {}
+}

@@ -93,6 +93,7 @@ export type TourPrimitive = { cutaway?: 'north' | 'south' | 'east' | 'west' } & 
       mat: string
       round?: number
       roundSegs?: number
+      arch?: boolean
       cutTop?: boolean
       rotX?: number
       rotY?: number
@@ -132,12 +133,24 @@ export type TourPrimitive = { cutaway?: 'north' | 'south' | 'east' | 'west' } & 
       type: 'door'
       hx: number
       hd: number
+      z1?: number
       width: number
       thick: number
       height: number
       closedAngle: number
       openAngle: number
       mat: string
+      handle?: boolean
+      toggleId?: string
+    }
+  | {
+      type: 'drawer'
+      bounds: [number, number, number, number, number, number]
+      pullD: number
+      mat: string
+      boxMat?: string
+      handleMat?: string
+      dividers?: number
       toggleId?: string
     }
   | {
@@ -243,6 +256,10 @@ export type AnnotationCategory = 'material' | 'size' | 'layout' | 'lighting' | '
 export type AnnotationStatus = 'open' | 'in_progress' | 'resolved'
 
 export interface TourAnnotation {
+  originRevision?: number
+  placements?: Record<number, Vec3 | null>
+  reviews?: { revision: number; status: string; reply: string; date: string }[]
+  unplaced?: boolean
   id: number
   tourId: number
   tourTitle?: string | null
@@ -285,6 +302,9 @@ export interface TourSummary {
 }
 
 export interface TourDetail {
+  revision?: number
+  draftKey?: string
+  versions?: { number: number; summary: string; publishedAt: string }[]
   id: number
   userId: number
   userName?: string | null

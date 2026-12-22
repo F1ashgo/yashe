@@ -148,6 +148,27 @@ class TourZipImportServiceIntegrationTest {
             // Each draft should also pass publish validation immediately
             tourService.updateStatus(detail.id(), 1);
         }
+        var mapping = new LinkedHashMap<String, InteractiveTourService.Release>();
+        for (int i=0; i<ids.size(); i++) {
+            var detail = tourService.getAdminDetail(ids.get(i));
+            mapping.put("plan"+"ABC".charAt(i), new InteractiveTourService.Release(detail.id(),1,detail.draftKey(),"update"));
+        }
+        var staged = zipImportService.stage(zip,memberId,false,adminId,mapping);
+        assertThat(staged.valid()).isTrue();
+        assertThat(staged.createdTours()).hasSize(3);
+        var batch = ids.stream().map(id -> new InteractiveTourService.Release(id,1,
+            tourService.getAdminDetail(id).draftKey(),"update")).toList();
+        var stale = new InteractiveTourService.Release(ids.get(2),1,"stale","update");
+        assertThatThrownBy(() -> tourService.publishVersions(List.of(batch.get(0),batch.get(1),stale),adminId))
+            .isInstanceOf(TourException.class);
+        assertThat(jdbc.queryForObject("SELECT MAX(rev) FROM tour_revisions",Integer.class)).isOne();
+        tourService.publishVersions(batch,adminId);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tour_revisions WHERE rev=2",Integer.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("""
+            SELECT COUNT(*) FROM tour_revision_assets a JOIN tour_revision_assets b
+            ON a.tour_id=b.tour_id AND a.asset_key=b.asset_key
+            WHERE a.rev=1 AND b.rev=2 AND a.stored_name<>b.stored_name
+            """,Integer.class)).isEqualTo(6);
     }
 
     @Test

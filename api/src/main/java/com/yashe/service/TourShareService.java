@@ -63,6 +63,7 @@ public class TourShareService {
         return link == null ? null : toView(link);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public TourShareLinkView upsertShareLink(Long tourId, TourShareLinkRequest req, Long adminId) {
         requireTour(tourId);
         boolean allowComments = req == null || req.getAllowComments() == null || req.getAllowComments();
@@ -92,7 +93,36 @@ public class TourShareService {
             created.setCreatedBy(adminId);
             shareLinkMapper.insert(created);
         }
+        archiveShared(tourId,adminId);
         return toView(shareLinkMapper.findByTourId(tourId));
+    }
+
+    public void archiveShared(Long id,Long author) {
+        tourService.baseline(id,author);
+        var primary=tourService.published(id,null);
+        for (Long other:collectSiblingIds(primary)) {
+            var candidate=tourMapper.findById(other);
+            if (candidate!=null && primary.userId().equals(candidate.getUserId()))
+                tourService.baseline(other,author);
+        }
+    }
+
+    public Long allowed(String token,Long id) {
+        return requireAllowedPlanId(requireActiveLink(token),id);
+    }
+
+    private TourDetailView guestView(TourDetailView t) {
+        return new TourDetailView(t.id(),null,null,null,t.title(),t.subtitle(),t.badge(),
+            t.coverAssetKey(),t.sceneType(),t.modelAssetKey(),t.status(),t.sceneConfig(),t.assets(),
+            t.createdAt(),t.updatedAt(),t.revision(),t.versions(),null);
+    }
+
+    public TourDetailView version(String token,Long id,int rev) {
+        return guestView(tourService.published(allowed(token,id),rev));
+    }
+
+    public StoredAsset versionAsset(String token,Long id,int rev,String key) {
+        return tourService.archivedAsset(allowed(token,id),rev,key);
     }
 
     public void revokeShareLink(Long tourId) {
@@ -110,23 +140,27 @@ public class TourShareService {
         List<TourDetailView> siblings = new ArrayList<>();
         for (Long siblingId : collectSiblingIds(primary)) {
             InteractiveTour candidate = tourMapper.findById(siblingId);
-            if (candidate != null && Objects.equals(candidate.getUserId(), primary.userId())) {
-                siblings.add(tourService.getAdminDetail(siblingId));
+            if (candidate != null && tourService.versions().latest(siblingId)>0 && Objects.equals(candidate.getUserId(), primary.userId())) {
+                siblings.add(guestView(tourService.published(siblingId,null)));
             }
         }
-        return new SharedTourBundle(primary, siblings, isAllowComments(link), link.getExpiresAt());
+        return new SharedTourBundle(guestView(primary), siblings, isAllowComments(link), link.getExpiresAt());
     }
 
     public StoredAsset loadSharedAsset(String token, Long planId, String assetKey) {
         TourShareLink link = requireActiveLink(token);
         Long validPlanId = requireAllowedPlanId(link, planId);
-        return tourService.loadAssetByTourId(validPlanId, assetKey);
+        return tourService.archivedAsset(validPlanId,null,assetKey);
     }
 
     public List<TourAnnotationView> listSharedAnnotations(String token, Long planId) {
         TourShareLink link = requireActiveLink(token);
         Long validPlanId = requireAllowedPlanId(link, planId);
-        return annotationService.listByTourId(validPlanId);
+        return annotationService.listByTourId(validPlanId).stream().map(a -> new TourAnnotationView(
+            a.id(),a.tourId(),a.tourTitle(),a.tourBadge(),null,a.userId()==null?"访客":"客户",null,
+            a.category(),a.content(),a.pos(),a.cameraPos(),a.cameraTarget(),a.roomKey(),a.povId(),a.isBird(),
+            a.lighting(),a.hasPhoto(),a.status(),a.adminReply(),a.reviewerName(),a.reviewedAt(),a.createdAt(),
+            a.updatedAt(),a.originRevision(),a.placements(),a.reviews())).toList();
     }
 
     public GuestCreatedAnnotation createGuestAnnotation(
@@ -195,7 +229,7 @@ public class TourShareService {
         if (tourId == null || tourMapper.findById(tourId) == null) {
             throw TourException.notFound();
         }
-        return tourService.getAdminDetail(tourId);
+        return tourService.published(tourId,null);
     }
 
     private Long requireAllowedPlanId(TourShareLink link, Long planId) {
@@ -205,7 +239,7 @@ public class TourShareService {
         Set<Long> siblingIds = collectSiblingIds(primary);
         if (!siblingIds.contains(planId)) throw TourException.notFound();
         InteractiveTour sibling = tourMapper.findById(planId);
-        if (sibling == null || !Objects.equals(sibling.getUserId(), primary.userId())) {
+        if (sibling == null || tourService.versions().latest(planId)==0 || !Objects.equals(sibling.getUserId(), primary.userId())) {
             throw TourException.notFound();
         }
         return planId;

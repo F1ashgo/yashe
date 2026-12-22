@@ -34,6 +34,32 @@ public class AdminTourController {
         this.zipImportService = zipImportService;
     }
 
+    @PostMapping("/revisions/stage")
+    public ApiResponse stage(@RequestParam MultipartFile file,@RequestParam Long userId,
+            @RequestParam boolean dryRun,@RequestParam String mapping,@AuthenticationPrincipal AuthenticatedUser principal)
+            throws java.io.IOException {
+        java.util.Map<String,InteractiveTourService.Release> targets=new com.fasterxml.jackson.databind.ObjectMapper()
+            .readValue(mapping,new com.fasterxml.jackson.core.type.TypeReference<>() {});
+        if (!dryRun && (targets==null || targets.isEmpty())) throw new com.yashe.service.TourException(400,"请选择原方案");
+        return ApiResponse.success("OK").put("report",zipImportService.stage(file,userId,dryRun,principal.userId(),targets));
+    }
+
+    @PostMapping("/revisions/publish")
+    public ApiResponse publish(@RequestBody java.util.List<InteractiveTourService.Release> body,
+            @AuthenticationPrincipal AuthenticatedUser principal) {
+        return ApiResponse.success("已发布").put("tours",tourService.publishVersions(body,principal.userId()));
+    }
+
+    @PostMapping("/{id}/versions/{rev}/restore")
+    public ApiResponse restore(@PathVariable Long id,@PathVariable int rev,@RequestBody InteractiveTourService.Release body) {
+        return ApiResponse.success("已恢复至草稿").put("tour",tourService.restore(id,rev,body));
+    }
+
+    @PutMapping("/{id}/pins/{ann}")
+    public ApiResponse place(@PathVariable Long id,@PathVariable Long ann,@RequestBody InteractiveTourService.Pin body) {
+        return ApiResponse.success("已保存位置").put("tour",tourService.place(id,ann,body));
+    }
+
     @GetMapping
     public ResponseEntity<ApiResponse> list(
         @RequestParam(required = false) Long userId,

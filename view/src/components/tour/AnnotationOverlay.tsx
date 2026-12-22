@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { Check, ImagePlus, MapPin, Pencil, Send, Trash2, X } from 'lucide-react'
 import { API_BASE_URL } from '../../config/api'
@@ -112,7 +112,12 @@ export function AnnotationPhotoThumb({
   )
 }
 
+export type PendingNote = { category: AnnotationCategory; content: string; photo: File | null }
+
 interface AnnotationDraftModalProps {
+  pending?: PendingNote
+  onRetry: (note: PendingNote) => void
+  revision: number
   tourId: number
   token: string
   shareToken?: string
@@ -121,10 +126,11 @@ interface AnnotationDraftModalProps {
   onCreated: (created: TourAnnotation) => void
 }
 
-export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCancel, onCreated }: AnnotationDraftModalProps) {
-  const [category, setCategory] = useState<AnnotationCategory>('material')
-  const [content, setContent] = useState('')
-  const [photo, setPhoto] = useState<File | null>(null)
+export function AnnotationDraftModal({ pending, onRetry, revision, tourId, token, shareToken, draft, onCancel, onCreated }: AnnotationDraftModalProps) {
+  const [category, setCategory] = useState<AnnotationCategory>(pending?.category ?? 'material')
+  const [content, setContent] = useState(pending?.content ?? '')
+  const [photo, setPhoto] = useState<File | null>(pending?.photo ?? null)
+  const [stale, setStale] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -154,7 +160,7 @@ export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCance
     setBusy(true)
     setError(null)
     try {
-      const payload = {
+      const payload = { revision,
         category,
         content: trimmed,
         pos: draft.pos,
@@ -178,6 +184,7 @@ export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCance
         body: fd,
       })
       const json = await res.json().catch(() => ({}))
+      if (res.status === 409) setStale(true)
       if (!res.ok) throw new Error(json.message || '提交失败')
       const created = json.data.annotation as TourAnnotation
       if (shareToken && typeof json.data?.editToken === 'string' && json.data.editToken) {
@@ -241,9 +248,11 @@ export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCance
 
         <div className="tv-ann-modal-foot">
           <button type="button" className="tv-back" onClick={onCancel}>取消</button>
-          <button type="button" className="tv-primary" disabled={busy} onClick={submit}>
+          {stale ? <button type="button" className="tv-primary" onClick={() => onRetry({ category, content, photo })}>
+            保留内容，前往最新版重新选点
+          </button> : <button type="button" className="tv-primary" disabled={busy} onClick={submit}>
             <Send size={13} /> {busy ? '提交中…' : '提交批注'}
-          </button>
+          </button>}
         </div>
       </div>
     </div>
@@ -251,6 +260,10 @@ export function AnnotationDraftModal({ tourId, token, shareToken, draft, onCance
 }
 
 interface AnnotationDrawerProps {
+  revision: number
+  latest: number
+  onVersion: (rev: number, ann: TourAnnotation) => void
+  onReposition?: (ann: TourAnnotation) => void
   tourId: number
   token: string
   shareToken?: string
@@ -273,7 +286,7 @@ export function AnnotationDrawer({
   token,
   shareToken,
   guestMode,
-  allowComments = true,
+  allowComments = true, revision, latest, onVersion, onReposition,
   annotations,
   selectedId,
   showResolved,
@@ -295,6 +308,20 @@ export function AnnotationDrawer({
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({})
   const [busyId, setBusyId] = useState<number | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const cardRefs = useRef<Map<number, HTMLDivElement>>(new Map())
+
+  useEffect(() => {
+    if (selectedId == null) return
+    const target = annotations.find((a) => a.id === selectedId)
+    if (target && filter !== 'all' && target.status !== filter) {
+      setFilter('all')
+      return
+    }
+    const raf = requestAnimationFrame(() => {
+      cardRefs.current.get(selectedId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [selectedId, filter, annotations])
 
   useEffect(() => {
     if (!editPhoto) { setEditPhotoPreview(null); return }
@@ -333,7 +360,7 @@ export function AnnotationDrawer({
     setErr(null)
     try {
       const fd = new FormData()
-      fd.append('payload', JSON.stringify({
+      fd.append('payload', JSON.stringify({ revision,
         content: editText.trim(),
         category: editCat,
         removePhoto: editRemovePhoto,
@@ -449,11 +476,15 @@ export function AnnotationDrawer({
             return (
               <div
                 key={ann.id}
+                ref={(el) => {
+                  if (el) cardRefs.current.set(ann.id, el)
+                  else cardRefs.current.delete(ann.id)
+                }}
                 className={`tv-ann-card is-${ann.status}${isSelected ? ' is-selected' : ''}`}
                 onClick={() => onSelect(ann)}
               >
                 <div className="tv-ann-card__head">
-                  <span className={`tv-ann-num is-${ann.status}`}>#{idx}</span>
+                  <span>V{ann.originRevision ?? 1}</span><span className={`tv-ann-num is-${ann.status}`}>#{idx}</span>
                   <span className="tv-ann-cat-pill">{ANNOTATION_CATEGORY_MAP[ann.category] || '其他'}</span>
                   <span className={`tv-ann-st is-${ann.status}`}>{ANNOTATION_STATUS_MAP[ann.status]}</span>
                   <span className="tv-ann-time">{ann.createdAt?.replace('T', ' ').slice(5, 16)}</span>
@@ -526,7 +557,17 @@ export function AnnotationDrawer({
                   </div>
                 )}
 
-                {!adminPreview && ann.status === 'open' && !isEditing && (!guestMode || (allowComments && Boolean(getGuestEditToken(ann.id)))) && (
+                <div className="tv-history-links" onClick={e => e.stopPropagation()}>
+                  {ann.unplaced && <small>本版位置待核对</small>}
+                  {onReposition && <button type="button" onClick={() => onReposition(ann)}>在草稿中重新定位</button>}
+                  {!adminPreview && revision !== (ann.originRevision ?? 1) &&
+                    <button type="button" onClick={() => onVersion(ann.originRevision ?? 1, ann)}>查看原版 V{ann.originRevision ?? 1}</button>}
+                  {!adminPreview && revision !== latest && <button type="button" onClick={() => onVersion(latest, ann)}>查看最新 V{latest}</button>}
+                  {(ann.reviews?.length ?? 0) > 1 && <details><summary>回复记录</summary>
+                    {ann.reviews?.map((event,i) => <p key={i}>V{event.revision} · {event.date.slice(0,10)} · {event.reply || event.status}</p>)}
+                  </details>}
+                </div>
+                {!adminPreview && allowComments && (ann.originRevision ?? 1) === revision && ann.status === 'open' && !isEditing && (!guestMode || (allowComments && Boolean(getGuestEditToken(ann.id)))) && (
                   <div className="tv-ann-card__actions" onClick={(e) => e.stopPropagation()}>
                     <button type="button" onClick={() => startEdit(ann)}>
                       <Pencil size={12} /> 编辑

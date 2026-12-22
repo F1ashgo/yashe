@@ -1,6 +1,9 @@
 package com.yashe.dto;
 
 public class TourAnnotationCreateRequest {
+    private int revision = 1;
+    public int getRevision() { return revision; }
+    public void setRevision(int revision) { this.revision = revision; }
     private String category;
     private String content;
     private double[] pos;

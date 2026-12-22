@@ -7,6 +7,10 @@ import jakarta.validation.constraints.Size;
 public class TourUpsertRequest {
     @NotNull(message = "请选择所属会员")
     private Long userId;
+    private String draftKey;
+
+    public String getDraftKey() { return draftKey; }
+    public void setDraftKey(String draftKey) { this.draftKey = draftKey; }
 
     @NotBlank(message = "方案标题不能为空")
     @Size(max = 120, message = "方案标题不能超过120个字符")

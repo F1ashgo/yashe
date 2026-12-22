@@ -199,7 +199,7 @@
 .tv-restore:hover { opacity: 1; }
 .tv-icon-btn, .tv-time { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .tv-root button:focus-visible { outline: 2px solid #efbd86; outline-offset: 2px; }
-@media (max-width: 1150px) {
+@media (max-width: 1340px) {
   .tv-brand { max-width: 32vw; }
   .tv-left, .tv-drawer { top: 118px; max-height: calc(100% - 140px); }
 }
@@ -435,3 +435,10 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+.tv-version select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.tv-version:focus-within { outline: 2px solid currentColor; }
+.tv-version { position: relative; white-space: nowrap; flex-shrink: 0; border: 1px solid var(--tv-border); border-radius: 8px; padding: 6px; background: #36302b; color: #f2d0aa; font: inherit; font-size: 12px; }
+.tv-history-links { display:flex; gap:6px; flex-wrap:wrap; align-items:center; color:#ebc59a; font-size:12px; }
+.tv-history-links button { color:inherit; background:#ffffff0d; border:1px solid var(--tv-border); border-radius:6px; padding:5px; cursor:pointer; }
+.tv-warning { color:white; padding:10px; }

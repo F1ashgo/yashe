@@ -78,3 +78,6 @@ api/uploads/
 
 # claude
 .claude/
+
+# Local agent skills
+.agents/skills/traditional-chinese/

@@ -26,5 +26,6 @@ public record TourAnnotationView(
     String reviewerName,
     LocalDateTime reviewedAt,
     LocalDateTime createdAt,
-    LocalDateTime updatedAt
+    LocalDateTime updatedAt,
+    int originRevision, java.util.Map<Integer,double[]> placements, java.util.List<java.util.Map<String,Object>> reviews
 ) {}

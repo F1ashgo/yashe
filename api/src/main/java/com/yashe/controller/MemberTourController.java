@@ -63,17 +63,26 @@ public class MemberTourController {
         return ResponseEntity.ok(ApiResponse.success("OK").put("tour", tourService.getViewable(id, principal)));
     }
 
+    @GetMapping("/{id}/versions/{rev}")
+    public ResponseEntity<ApiResponse> version(@PathVariable Long id,@PathVariable int rev,
+            @AuthenticationPrincipal AuthenticatedUser principal) {
+        tourService.requireViewable(id,principal);
+        return ResponseEntity.ok(ApiResponse.success("OK").put("tour",tourService.published(id,rev)));
+    }
+
     @GetMapping("/{id}/assets/{assetKey:.+}")
     public ResponseEntity<Resource> asset(
         @PathVariable Long id,
-        @PathVariable String assetKey,
+        @PathVariable String assetKey, @RequestParam(required=false) Integer revision,
         @AuthenticationPrincipal AuthenticatedUser principal
     ) {
-        StoredAsset asset = tourService.loadAsset(id, assetKey, principal);
+        if (revision!=null) tourService.requireViewable(id,principal);
+        StoredAsset asset = revision==null ? tourService.loadAsset(id,assetKey,principal)
+            : tourService.archivedAsset(id,revision,assetKey);
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(asset.contentType()))
             .contentLength(asset.size())
-            .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+            .cacheControl(CacheControl.noStore().cachePrivate())
             .header("X-Content-Type-Options", "nosniff")
             .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(asset.assetKey()).build().toString())
             .body(new FileSystemResource(asset.path()));
@@ -156,7 +165,7 @@ public class MemberTourController {
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(photo.contentType()))
             .contentLength(photo.size())
-            .cacheControl(CacheControl.maxAge(1, TimeUnit.HOURS).cachePrivate())
+            .cacheControl(CacheControl.noStore().cachePrivate())
             .header("X-Content-Type-Options", "nosniff")
             .body(new FileSystemResource(photo.path()));
     }

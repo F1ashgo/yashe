@@ -4,7 +4,7 @@ const MAX_ERRORS = 30
 const MAX_LABEL = 200
 const LIGHTING = new Set(['day', 'dusk', 'night'])
 const UNITS = new Set(['mm', 'm'])
-const PRIMITIVE_TYPES = new Set(['box', 'cyl', 'window', 'door', 'curtain', 'slidingPanel', 'screen'])
+const PRIMITIVE_TYPES = new Set(['box', 'cyl', 'window', 'door', 'drawer', 'curtain', 'slidingPanel', 'screen'])
 export const BUILTIN_FURNISHING_MODELS = new Set(['sofa', 'chair', 'single', 'double'])
 const ASSET_KEY_RE = /^[A-Za-z0-9._-]{1,120}$/
 

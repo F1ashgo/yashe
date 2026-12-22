@@ -157,6 +157,9 @@ export class TourEngine {
   private annotationVecs: THREE.Vector3[] = []
   private annotationEls: (HTMLElement | null)[] = []
   private annotationVisible = true
+  private annBlocked: boolean[] = []
+  private nextAnnVisibilityCheck = 0
+  private lastMinimapKey = ''
   private minimapCanvas: HTMLCanvasElement | null = null
   private minimapCtx: CanvasRenderingContext2D | null = null
 
@@ -183,12 +186,15 @@ export class TourEngine {
     this.onState = options.onState
 
     // ---------- renderer ----------
+    const isSafari = typeof navigator !== 'undefined' && /^((?!chrome|android).)*safari/i.test(navigator.userAgent)
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     const { clientWidth: w, clientHeight: h } = this.container
     this.renderer.setSize(w, h)
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSafari ? 1.5 : 2))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.autoUpdate = false
+    this.renderer.shadowMap.needsUpdate = true
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
     this.renderer.domElement.className = 'tv-canvas'
@@ -268,7 +274,8 @@ export class TourEngine {
     // ---------- lights ----------
     this.scene.add(this.hemi)
     this.sun.castShadow = true
-    this.sun.shadow.mapSize.set(2048, 2048)
+    const shadowSize = isSafari ? 1024 : 2048
+    this.sun.shadow.mapSize.set(shadowSize, shadowSize)
     const s = this.radius + 1
     Object.assign(this.sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.5, far: this.radius * 8 + 20 })
     this.sun.shadow.bias = -0.0005
@@ -408,12 +415,14 @@ export class TourEngine {
 
   setLighting(mode: LightingMode) {
     this.applyLighting(mode)
+    this.renderer.shadowMap.needsUpdate = true
     this.onState({ lighting: mode })
   }
 
   setToggle(id: string, on: boolean) {
     this.state.toggles = { ...this.state.toggles, [id]: on }
     this.applyVisibility()
+    this.renderer.shadowMap.needsUpdate = true
     this.onState({ toggles: this.state.toggles })
   }
 
@@ -445,6 +454,8 @@ export class TourEngine {
     this.annotationVecs = pins.map((p) => new THREE.Vector3(...p.pos))
     this.annotationEls = els
     this.annotationVisible = visible
+    this.annBlocked = []
+    this.nextAnnVisibilityCheck = 0
   }
 
   flyToAnnotation(
@@ -480,6 +491,7 @@ export class TourEngine {
     if (this.minimapCanvas) this.minimapCanvas.removeEventListener('click', this.onMinimapClick)
     this.minimapCanvas = canvas
     this.minimapCtx = canvas?.getContext('2d') ?? null
+    this.lastMinimapKey = ''
     canvas?.addEventListener('click', this.onMinimapClick)
   }
 
@@ -868,25 +880,31 @@ export class TourEngine {
       this.controls.update()
     }
 
-    // Smooth procedural animations (doors, curtains, sliding glass panels)
+    // Smooth procedural animations (doors, curtains, sliding glass panels, drawers)
     if (this.procedural) {
       const k = Math.min(1, dt * 8)
+      let moved = false
       this.procedural.doors.forEach((d) => {
         const on = this.state.toggles[d.toggleId] ?? true
-        d.pivot.rotation.y += ((on ? d.open : d.closed) - d.pivot.rotation.y) * k
+        const delta = (on ? d.open : d.closed) - d.pivot.rotation.y
+        if (Math.abs(delta) > 0.0005) { d.pivot.rotation.y += delta * k; moved = true }
       })
       this.procedural.curtains.forEach((c) => {
         const closed = this.state.toggles[c.toggleId] ?? false
-        c.group.scale.x += ((closed ? c.closedScale : c.openScale) - c.group.scale.x) * k
+        const delta = (closed ? c.closedScale : c.openScale) - c.group.scale.x
+        if (Math.abs(delta) > 0.0005) { c.group.scale.x += delta * k; moved = true }
       })
       this.procedural.slidingPanels.forEach((s) => {
         const open = this.state.toggles[s.toggleId] ?? true
-        s.group.position.x += ((open ? s.openX : s.closedX) - s.group.position.x) * k
+        const delta = (open ? s.openX : s.closedX) - s.group.position.x
+        if (Math.abs(delta) > 0.0005) { s.group.position.x += delta * k; moved = true }
       })
       this.procedural.drawers.forEach((dr) => {
         const open = this.state.toggles[dr.toggleId] ?? true
-        dr.group.position.z += ((open ? dr.openZ : dr.closedZ) - dr.group.position.z) * k
+        const delta = (open ? dr.openZ : dr.closedZ) - dr.group.position.z
+        if (Math.abs(delta) > 0.0005) { dr.group.position.z += delta * k; moved = true }
       })
+      if (moved) this.renderer.shadowMap.needsUpdate = true
     }
 
     if (this.facades.length) {
@@ -985,26 +1003,30 @@ export class TourEngine {
   }
 
   private updateAnnotationPins() {
+    const refresh = this.lastTime >= this.nextAnnVisibilityCheck
+    if (refresh) this.nextAnnVisibilityCheck = this.lastTime + 150
     const w = this.container.clientWidth
     const h = this.container.clientHeight
     this.annotationEls.forEach((el, i) => {
       if (!el) return
       const vec = this.annotationVecs[i]
       if (!vec || !this.annotationVisible) {
-        el.style.display = 'none'
+        if (el.style.display !== 'none') el.style.display = 'none'
         return
       }
       const p = this.tmpVec.copy(vec).project(this.camera)
       if (p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05) {
-        el.style.display = 'none'
+        if (el.style.display !== 'none') el.style.display = 'none'
         return
       }
-      const x = (p.x * 0.5 + 0.5) * w
-      const y = (-p.y * 0.5 + 0.5) * h
-      el.style.display = 'flex'
+      const x = Math.round((p.x * 0.5 + 0.5) * w)
+      const y = Math.round((-p.y * 0.5 + 0.5) * h)
+      if (el.style.display !== 'flex') el.style.display = 'flex'
       el.style.left = `${x}px`
       el.style.top = `${y}px`
-      el.dataset.occluded = this.obstructed(vec) ? '1' : '0'
+      if (refresh || this.annBlocked[i] === undefined) this.annBlocked[i] = this.obstructed(vec)
+      const occ = this.annBlocked[i] ? '1' : '0'
+      if (el.dataset.occluded !== occ) el.dataset.occluded = occ
     })
   }
 
@@ -1022,6 +1044,11 @@ export class TourEngine {
     const ctx = this.minimapCtx
     const mm = this.config.minimap
     if (!ctx || !mm) return
+    const dir = this.camera.getWorldDirection(this.tmpVec)
+    const ang = Math.atan2(dir.z, dir.x)
+    const key = `${this.camera.position.x.toFixed(2)},${this.camera.position.z.toFixed(2)},${ang.toFixed(2)},${this.state.photoContext.room ?? ''}`
+    if (key === this.lastMinimapKey) return
+    this.lastMinimapKey = key
     const { scale, ox, oy } = this.minimapTransform()
     const toMM = (x: number, z: number): [number, number] => [ox + (x - mm.bounds.xMin) * scale, oy + (z - mm.bounds.zMin) * scale]
     ctx.clearRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE)
@@ -1039,8 +1066,6 @@ export class TourEngine {
       ctx.fillText(r.label, px + (r.w * scale) / 2, py + (r.d * scale) / 2 + 3)
     })
     const [cx, cy] = toMM(this.camera.position.x, this.camera.position.z)
-    const dir = this.camera.getWorldDirection(this.tmpVec)
-    const ang = Math.atan2(dir.z, dir.x)
     ctx.fillStyle = 'rgba(212, 163, 115, 0.30)'
     ctx.beginPath()
     ctx.moveTo(cx, cy)

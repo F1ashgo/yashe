@@ -376,7 +376,7 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
       const w = alongX ? sz : sx
       const reflGeo = opts.arch ? new THREE.ShapeGeometry(makeArchShape(w, sy), 48) : new THREE.PlaneGeometry(w, sy)
       const mirror = new Reflector(reflGeo, {
-        color: 0x99938e, textureWidth: 768, textureHeight: 768, clipBias: .002, multisample: 0,
+        color: 0x99938e, textureWidth: 512, textureHeight: 512, clipBias: .002, multisample: 0,
       })
       // Reflection cameras stay on layer 0 to prevent nested reflections.
       mirror.layers.set(1)
@@ -464,7 +464,7 @@ export function buildProceduralScene(geometry: TourProceduralGeometry, furniture
       if (p.mat === 'mirror' && geometry.liveMirrors) {
         const flipped = Math.abs(p.closedAngle) > 90
         const refl = new Reflector(new THREE.PlaneGeometry(toM(p.width) - 0.008, toM(p.height) - 0.008), {
-          color: 0x99938e, textureWidth: 768, textureHeight: 768, clipBias: .002, multisample: 0,
+          color: 0x99938e, textureWidth: 512, textureHeight: 512, clipBias: .002, multisample: 0,
         })
         refl.layers.set(1)
         refl.rotation.y = flipped ? 0 : Math.PI

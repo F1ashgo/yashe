@@ -124,7 +124,7 @@
 .tv-close { background: none; border: none; color: var(--tv-sub); font-size: 16px; cursor: pointer; }
 
 /* ---------- 3D annotations (批注) ---------- */
-.tv-ann-pin { position: absolute; display: none; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; width: 28px; height: 28px; border-radius: 50%; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; border: 2px solid rgba(255,255,255,0.92); box-shadow: 0 4px 14px rgba(0,0,0,0.45); transition: transform 0.16s ease, opacity 0.16s ease; }
+.tv-root .tv-ann-pin { position: absolute; display: none; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; aspect-ratio: 1 / 1; box-sizing: border-box; flex-shrink: 0; line-height: 1; border-radius: 50%; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: #fff; border: 2px solid rgba(255,255,255,0.92); box-shadow: 0 4px 14px rgba(0,0,0,0.45); transition: transform 0.16s ease, opacity 0.16s ease; }
 .tv-ann-pin:hover, .tv-ann-pin.is-selected { transform: translate(-50%, -50%) scale(1.18); z-index: 5; }
 .tv-ann-pin.is-open { background: #d9822b; }
 .tv-ann-pin.is-in_progress { background: #2d7dd2; }

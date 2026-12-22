@@ -143,6 +143,7 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
   const [annDrawerOpen, setAnnDrawerOpen] = useState(false)
   const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null)
   const [showResolvedPins, setShowResolvedPins] = useState(false)
+  const [showAnnPins, setShowAnnPins] = useState(true)
   const [annDraft, setAnnDraft] = useState<{ pos: Vec3; view: ViewSnapshot } | null>(null)
   const initialAnnHandled = useRef(false)
   const lightboxOpenRef = useRef(false)
@@ -306,8 +307,8 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
   useEffect(() => {
     const engine = engineRef.current
     if (phase.kind !== 'ready' || !engine) return
-    engine.setAnnotationPins(visiblePins, annPinRefs.current, !clean)
-  }, [phase.kind, visiblePins, clean])
+    engine.setAnnotationPins(visiblePins, annPinRefs.current, !clean && showAnnPins)
+  }, [phase.kind, visiblePins, clean, showAnnPins])
 
   const focusAnnotation = useCallback((ann: TourAnnotation) => {
     setSelectedAnnId(ann.id)
@@ -590,7 +591,7 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
               </div>
             )}
 
-            {(visibleToggles.length > 0 || (config.hotspots?.length ?? 0) > 0) && (
+            {(visibleToggles.length > 0 || (config.hotspots?.length ?? 0) > 0 || annotations.length > 0) && (
               <div>
                 <div className="tv-section">场景设置</div>
                 {visibleToggles.map((t) => (
@@ -598,6 +599,9 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
                 ))}
                 {(config.hotspots?.length ?? 0) > 0 && (
                   <ToggleRow label="显示热点" on={ui.hotspotsOn} onChange={(v) => engine.setHotspotsVisible(v)} />
+                )}
+                {annotations.length > 0 && (
+                  <ToggleRow label="显示批注点" on={showAnnPins} onChange={setShowAnnPins} />
                 )}
               </div>
             )}

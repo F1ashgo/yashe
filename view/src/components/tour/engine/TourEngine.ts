@@ -33,6 +33,13 @@ export interface EngineOptions {
   onState: (patch: Partial<EngineState>) => void
 }
 
+export interface MeasureItem {
+  id: number
+  a: Vec3
+  b: Vec3
+  mm: number
+}
+
 interface PovEntry extends TourPov {
   room: string
 }
@@ -160,6 +167,21 @@ export class TourEngine {
   private annBlocked: boolean[] = []
   private nextAnnVisibilityCheck = 0
   private lastMinimapKey = ''
+  private measureMode = false
+  private measureItems: MeasureItem[] = []
+  private measureNextId = 1
+  private measureStart: THREE.Vector3 | null = null
+  private measurePreview: THREE.Vector3 | null = null
+  private measureNextHover = 0
+  private measureGroup = new THREE.Group()
+  private measurePreviewGroup = new THREE.Group()
+  private measureLabelEls: (HTMLElement | null)[] = []
+  private measurePreviewEl: HTMLElement | null = null
+  private onMeasureChange: ((items: MeasureItem[], hasStart: boolean) => void) | null = null
+  private measureDotGeo = new THREE.SphereGeometry(0.013, 12, 10)
+  private measureDotMat = new THREE.MeshBasicMaterial({ color: 0xf4b96b, depthTest: false, transparent: true, opacity: 0.96 })
+  private measureLineMat = new THREE.LineBasicMaterial({ color: 0xf4b96b, depthTest: false, transparent: true, opacity: 0.95 })
+  private measurePreviewLineMat = new THREE.LineBasicMaterial({ color: 0xffe2a8, depthTest: false, transparent: true, opacity: 0.85 })
   private minimapCanvas: HTMLCanvasElement | null = null
   private minimapCtx: CanvasRenderingContext2D | null = null
 
@@ -281,6 +303,11 @@ export class TourEngine {
     this.sun.shadow.bias = -0.0005
     this.sun.target.position.copy(this.center)
     this.scene.add(this.sun, this.sun.target)
+    this.measureGroup.name = 'MeasureOverlay'
+    this.measurePreviewGroup.name = 'MeasurePreview'
+    this.measureGroup.renderOrder = 999
+    this.measurePreviewGroup.renderOrder = 1000
+    this.scene.add(this.measureGroup, this.measurePreviewGroup)
 
     const lights = this.config.interiorLights?.length
       ? this.config.interiorLights
@@ -447,7 +474,47 @@ export class TourEngine {
   setAnnotationMode(on: boolean, onPick?: (hit: { pos: Vec3; view: ViewSnapshot }) => void) {
     this.annotationMode = on
     this.onAnnotationPick = on ? (onPick ?? null) : null
-    this.renderer.domElement.style.cursor = on ? 'crosshair' : ''
+    this.renderer.domElement.style.cursor = (on || this.measureMode) ? 'crosshair' : ''
+  }
+
+  setMeasureMode(on: boolean, onChange?: (items: MeasureItem[], hasStart: boolean) => void) {
+    this.measureMode = on
+    if (onChange) this.onMeasureChange = onChange
+    if (!on) {
+      this.measureStart = null
+      this.measurePreview = null
+      this.rebuildMeasurePreview()
+    }
+    this.renderer.domElement.style.cursor = (on || this.annotationMode) ? 'crosshair' : ''
+    this.onMeasureChange?.([...this.measureItems], Boolean(this.measureStart))
+  }
+
+  setMeasureLabelElements(els: (HTMLElement | null)[], previewEl: HTMLElement | null) {
+    this.measureLabelEls = els
+    this.measurePreviewEl = previewEl
+  }
+
+  removeMeasure(id: number) {
+    this.measureItems = this.measureItems.filter((m) => m.id !== id)
+    this.rebuildMeasureLines()
+    this.onMeasureChange?.([...this.measureItems], Boolean(this.measureStart))
+  }
+
+  clearMeasures() {
+    this.measureItems = []
+    this.measureStart = null
+    this.measurePreview = null
+    this.rebuildMeasureLines()
+    this.rebuildMeasurePreview()
+    this.onMeasureChange?.([], false)
+  }
+
+  cancelActiveMeasure() {
+    if (!this.measureStart) return
+    this.measureStart = null
+    this.measurePreview = null
+    this.rebuildMeasurePreview()
+    this.onMeasureChange?.([...this.measureItems], false)
   }
 
   setAnnotationPins(pins: { pos: Vec3 }[], els: (HTMLElement | null)[], visible = true) {
@@ -547,6 +614,10 @@ export class TourEngine {
     textures.forEach((t) => t.dispose())
     this.procedural?.mirrors.forEach(surface => surface.getRenderTarget().dispose())
     this.procedural?.showerGlass.forEach(({ pane }) => pane.getRenderTarget().dispose())
+    this.measureDotGeo.dispose()
+    this.measureDotMat.dispose()
+    this.measureLineMat.dispose()
+    this.measurePreviewLineMat.dispose()
     this.envTexture.dispose()
     this.pmrem.dispose()
     this.sun.shadow.map?.dispose()
@@ -693,7 +764,87 @@ export class TourEngine {
     }
   }
 
+  private pickSurface(clientX: number, clientY: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1
+    this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+    this.raycaster.layers.mask = this.camera.layers.mask
+    const targets: THREE.Object3D[] = []
+    const horizonMesh = this.horizon?.mesh
+    this.scene.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return
+      if (obj === this.ground || obj === horizonMesh) return
+      for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
+        if (!cur.visible || cur === this.measureGroup || cur === this.measurePreviewGroup) return
+      }
+      targets.push(obj)
+    })
+    const hits = this.raycaster.intersectObjects(targets, false)
+    this.raycaster.layers.set(0)
+    return hits[0] ?? null
+  }
+
+  private snapAxis(start: THREE.Vector3, end: THREE.Vector3) {
+    const dx = Math.abs(end.x - start.x)
+    const dy = Math.abs(end.y - start.y)
+    const dz = Math.abs(end.z - start.z)
+    if (dx >= dy && dx >= dz) return new THREE.Vector3(end.x, start.y, start.z)
+    if (dy >= dx && dy >= dz) return new THREE.Vector3(start.x, end.y, start.z)
+    return new THREE.Vector3(start.x, start.y, end.z)
+  }
+
+  private clearGroupGeometries(group: THREE.Group) {
+    while (group.children.length) {
+      const child = group.children.pop()!
+      if (child instanceof THREE.Line) child.geometry.dispose()
+    }
+  }
+
+  private rebuildMeasureLines() {
+    this.clearGroupGeometries(this.measureGroup)
+    for (const item of this.measureItems) {
+      const va = new THREE.Vector3(...item.a)
+      const vb = new THREE.Vector3(...item.b)
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([va, vb])
+      const line = new THREE.Line(lineGeo, this.measureLineMat)
+      line.renderOrder = 999
+      const da = new THREE.Mesh(this.measureDotGeo, this.measureDotMat)
+      da.position.copy(va); da.renderOrder = 1000
+      const db = new THREE.Mesh(this.measureDotGeo, this.measureDotMat)
+      db.position.copy(vb); db.renderOrder = 1000
+      this.measureGroup.add(line, da, db)
+    }
+  }
+
+  private rebuildMeasurePreview() {
+    this.clearGroupGeometries(this.measurePreviewGroup)
+    if (!this.measureStart) return
+    const da = new THREE.Mesh(this.measureDotGeo, this.measureDotMat)
+    da.position.copy(this.measureStart); da.renderOrder = 1000
+    this.measurePreviewGroup.add(da)
+    if (this.measurePreview) {
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([this.measureStart, this.measurePreview])
+      const line = new THREE.Line(lineGeo, this.measurePreviewLineMat)
+      line.renderOrder = 999
+      const db = new THREE.Mesh(this.measureDotGeo, this.measureDotMat)
+      db.position.copy(this.measurePreview); db.renderOrder = 1000
+      this.measurePreviewGroup.add(line, db)
+    }
+  }
+
   private onPointerMove = (e: PointerEvent) => {
+    if (this.measureMode && this.measureStart && !this.draggingLook && document.pointerLockElement !== this.renderer.domElement) {
+      const now = performance.now()
+      if (now >= this.measureNextHover) {
+        this.measureNextHover = now + 35
+        const hit = this.pickSurface(e.clientX, e.clientY)
+        if (hit) {
+          this.measurePreview = e.shiftKey ? this.snapAxis(this.measureStart, hit.point) : hit.point.clone()
+          this.rebuildMeasurePreview()
+        }
+      }
+    }
     if (this.state.isBird) return
     if (document.pointerLockElement === this.renderer.domElement) {
       this.walkYaw -= e.movementX * 0.0024
@@ -729,21 +880,35 @@ export class TourEngine {
     this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
 
-    if (this.annotationMode && this.onAnnotationPick) {
-      this.raycaster.layers.mask = this.camera.layers.mask
-      const targets: THREE.Object3D[] = []
-      const horizonMesh = this.horizon?.mesh
-      this.scene.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return
-        if (obj === this.ground || obj === horizonMesh) return
-        for (let cur: THREE.Object3D | null = obj; cur; cur = cur.parent) {
-          if (!cur.visible) return
+    if (this.measureMode) {
+      const hit = this.pickSurface(e.clientX, e.clientY)
+      if (!hit) return
+      if (!this.measureStart) {
+        this.measureStart = hit.point.clone()
+        this.measurePreview = null
+        this.rebuildMeasurePreview()
+        this.onMeasureChange?.([...this.measureItems], true)
+      } else {
+        const end = e.shiftKey ? this.snapAxis(this.measureStart, hit.point) : hit.point.clone()
+        const mm = Math.round(this.measureStart.distanceTo(end) * 1000)
+        const item: MeasureItem = {
+          id: this.measureNextId++,
+          a: [this.measureStart.x, this.measureStart.y, this.measureStart.z],
+          b: [end.x, end.y, end.z],
+          mm,
         }
-        targets.push(obj)
-      })
-      const hits = this.raycaster.intersectObjects(targets, false)
-      this.raycaster.layers.set(0)
-      const hit = hits[0]
+        this.measureItems = [...this.measureItems, item]
+        this.measureStart = null
+        this.measurePreview = null
+        this.rebuildMeasureLines()
+        this.rebuildMeasurePreview()
+        this.onMeasureChange?.([...this.measureItems], false)
+      }
+      return
+    }
+
+    if (this.annotationMode && this.onAnnotationPick) {
+      const hit = this.pickSurface(e.clientX, e.clientY)
       if (hit) {
         const pt = hit.point.clone()
         if (hit.face) {
@@ -932,6 +1097,7 @@ export class TourEngine {
     this.renderer.render(this.scene, this.camera)
     this.updateHotspots()
     this.updateAnnotationPins()
+    this.updateMeasureLabels()
     this.updatePhotoContext(now)
     this.drawMinimap()
   }
@@ -1028,6 +1194,36 @@ export class TourEngine {
       const occ = this.annBlocked[i] ? '1' : '0'
       if (el.dataset.occluded !== occ) el.dataset.occluded = occ
     })
+  }
+
+  private updateMeasureLabels() {
+    const w = this.container.clientWidth
+    const h = this.container.clientHeight
+    const projectToEl = (el: HTMLElement | null, mid: THREE.Vector3) => {
+      if (!el) return
+      const p = this.tmpVec.copy(mid).project(this.camera)
+      if (p.z > 1 || p.z < -1 || Math.abs(p.x) > 1.08 || Math.abs(p.y) > 1.08) {
+        if (el.style.display !== 'none') el.style.display = 'none'
+        return
+      }
+      if (el.style.display !== 'inline-flex') el.style.display = 'inline-flex'
+      el.style.left = `${Math.round((p.x * 0.5 + 0.5) * w)}px`
+      el.style.top = `${Math.round((-p.y * 0.5 + 0.5) * h)}px`
+    }
+    this.measureItems.forEach((m, i) => {
+      const mid = new THREE.Vector3((m.a[0] + m.b[0]) * 0.5, (m.a[1] + m.b[1]) * 0.5, (m.a[2] + m.b[2]) * 0.5)
+      projectToEl(this.measureLabelEls[i] ?? null, mid)
+    })
+    if (this.measurePreviewEl) {
+      if (this.measureMode && this.measureStart && this.measurePreview) {
+        const mid = this.measureStart.clone().add(this.measurePreview).multiplyScalar(0.5)
+        const mm = Math.round(this.measureStart.distanceTo(this.measurePreview) * 1000)
+        this.measurePreviewEl.textContent = `${mm} mm`
+        projectToEl(this.measurePreviewEl, mid)
+      } else if (this.measurePreviewEl.style.display !== 'none') {
+        this.measurePreviewEl.style.display = 'none'
+      }
+    }
   }
 
   private minimapTransform() {

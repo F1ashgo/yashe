@@ -1,4 +1,4 @@
-import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus, Compass, Layers, ChevronUp, ChevronDown } from 'lucide-react'
+import { EyeOff, Eye, Sun, Sunset, Moon, Footprints, Play, Square, Images, MapPin, MessageSquarePlus, Compass, Layers, ChevronUp, ChevronDown, Ruler } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { API_BASE_URL } from '../../config/api'
 import type { LightingMode, SceneType, TourAnnotation, TourDetail, Vec3 } from '../../types/tour'
@@ -7,7 +7,7 @@ import { collectImageAssetKeys } from '../../utils/validateTourConfig'
 import { type PendingNote, AnnotationDraftModal, AnnotationDrawer } from './AnnotationOverlay'
 import { prepareMemberTour } from '../../utils/memberTour'
 import VirtualJoystick from './VirtualJoystick'
-import { isWebGLAvailable, TourEngine, type EngineState, type ViewSnapshot } from './engine/TourEngine'
+import { isWebGLAvailable, TourEngine, type EngineState, type MeasureItem, type ViewSnapshot } from './engine/TourEngine'
 import { resolveRoomPhoto } from './photoResolver'
 import './TourViewer.css'
 
@@ -144,12 +144,17 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
   const [selectedAnnId, setSelectedAnnId] = useState<number | null>(null)
   const [showResolvedPins, setShowResolvedPins] = useState(false)
   const [showAnnPins, setShowAnnPins] = useState(true)
+  const [measureMode, setMeasureMode] = useState(false)
+  const [measures, setMeasures] = useState<MeasureItem[]>([])
+  const [measureHasStart, setMeasureHasStart] = useState(false)
+  const measureLabelRefs = useRef<(HTMLDivElement | null)[]>([])
+  const measurePreviewRef = useRef<HTMLDivElement | null>(null)
   const [annDraft, setAnnDraft] = useState<{ pos: Vec3; view: ViewSnapshot } | null>(null)
   const initialAnnHandled = useRef(false)
   const lightboxOpenRef = useRef(false)
   lightboxOpenRef.current = lightbox !== null
-  const annEscRef = useRef({ mode: false, draft: false })
-  annEscRef.current = { mode: annMode, draft: annDraft !== null }
+  const annEscRef = useRef({ mode: false, draft: false, measure: false, measureStart: false })
+  annEscRef.current = { mode: annMode, draft: annDraft !== null, measure: measureMode, measureStart: measureHasStart }
 
   // ---------- load assets + create engine ----------
   useEffect(() => {
@@ -310,6 +315,23 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
     engine.setAnnotationPins(visiblePins, annPinRefs.current, !clean && showAnnPins)
   }, [phase.kind, visiblePins, clean, showAnnPins])
 
+  // 同步 3D 测距模式与标签元素到引擎
+  useEffect(() => {
+    const engine = engineRef.current
+    if (phase.kind !== 'ready' || !engine) return
+    engine.setMeasureMode(measureMode, (items, hasStart) => {
+      setMeasures(items)
+      setMeasureHasStart(hasStart)
+    })
+    return () => engine.setMeasureMode(false)
+  }, [phase.kind, measureMode])
+
+  useEffect(() => {
+    const engine = engineRef.current
+    if (phase.kind !== 'ready' || !engine) return
+    engine.setMeasureLabelElements(measureLabelRefs.current, measurePreviewRef.current)
+  }, [phase.kind, measures.length, measureMode])
+
   const focusAnnotation = useCallback((ann: TourAnnotation) => {
     setSelectedAnnId(ann.id)
     setGalleryOpen(false)
@@ -339,6 +361,8 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (lightboxOpenRef.current) setLightbox(null)
+      else if (annEscRef.current.measureStart) engineRef.current?.cancelActiveMeasure()
+      else if (annEscRef.current.measure) setMeasureMode(false)
       else if (annEscRef.current.draft) setAnnDraft(null)
       else if (annEscRef.current.mode) setAnnMode(false)
       else { setGalleryOpen(false); setAnnDrawerOpen(false); setClean(false) }
@@ -449,6 +473,47 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
             })}
           </div>
 
+          {/* 测距模式提示条 */}
+          {measureMode && (
+            <div className="tv-ann-banner tv-glass">
+              <Ruler size={14} />
+              <span>
+                {measureHasStart
+                  ? '已选起点，请点击第 2 个点完成量测（按住 Shift 锁定水平／垂直）'
+                  : '测距模式：点击 3D 场景任意两点量测距离（按住 Shift 锁定水平／垂直）'}
+              </span>
+              {measureHasStart && (
+                <button type="button" onClick={() => engine.cancelActiveMeasure()}>重选起点</button>
+              )}
+              {measures.length > 0 && (
+                <button type="button" onClick={() => engine.clearMeasures()}>清除全部 ({measures.length})</button>
+              )}
+              <button type="button" onClick={() => setMeasureMode(false)}>退出</button>
+            </div>
+          )}
+
+          {/* 3D 测距长度标签 */}
+          <div className="tv-hotspots" aria-hidden={clean}>
+            {measures.map((m, idx) => (
+              <div
+                key={m.id}
+                ref={(el) => { measureLabelRefs.current[idx] = el }}
+                className="tv-measure-label"
+              >
+                <span>{m.mm} mm</span>
+                <button
+                  type="button"
+                  className="tv-measure-del"
+                  aria-label="删除此测距"
+                  onClick={(e) => { e.stopPropagation(); engine.removeMeasure(m.id) }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <div ref={measurePreviewRef} className="tv-measure-label is-preview" />
+          </div>
+
           {annMode && !annDraft && (
             <div className="tv-ann-banner tv-glass">
               <MapPin size={14} /> {adminPreview ? '点击新位置以移动草稿批注' : '点击 3D 模型任意位置添加批注'}（按 Esc 退出）
@@ -519,9 +584,18 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
                 <button
                   type="button"
                   className={`tv-glass tv-icon-btn${annMode ? ' is-active' : ''}`}
-                  onClick={() => { setAnnMode((v) => !v); setGalleryOpen(false) }}
+                  onClick={() => { setAnnMode((v) => !v); setMeasureMode(false); setGalleryOpen(false) }}
                 >
                   <MessageSquarePlus size={15} /> {annMode ? '退出批注' : '批注模式'}
+                </button>
+              )}
+              {!isMobile && (
+                <button
+                  type="button"
+                  className={`tv-glass tv-icon-btn${measureMode ? ' is-active' : ''}`}
+                  onClick={() => { setMeasureMode((v) => !v); setAnnMode(false); setGalleryOpen(false) }}
+                >
+                  <Ruler size={15} /> {measureMode ? '退出测距' : '测距'}
                 </button>
               )}
               {!isMobile && (
@@ -681,12 +755,20 @@ function VersionScene({ pending, changeVersion, onDraftChange, tour, token, onBa
                 <button
                   type="button"
                   className={`tv-dock-btn${annMode ? ' is-active' : ''}`}
-                  onClick={() => { closeMobileSheets(); setAnnMode((v) => !v) }}
+                  onClick={() => { closeMobileSheets(); setMeasureMode(false); setAnnMode((v) => !v) }}
                 >
                   <MessageSquarePlus size={17} />
                   <span>{annMode ? '退出' : '批注点'}</span>
                 </button>
               )}
+              <button
+                type="button"
+                className={`tv-dock-btn${measureMode ? ' is-active' : ''}`}
+                onClick={() => { closeMobileSheets(); setAnnMode(false); setMeasureMode((v) => !v) }}
+              >
+                <Ruler size={17} />
+                <span>{measureMode ? '退出' : '测距'}</span>
+              </button>
               <button
                 type="button"
                 className={`tv-dock-btn${annDrawerOpen ? ' is-active' : ''}`}
